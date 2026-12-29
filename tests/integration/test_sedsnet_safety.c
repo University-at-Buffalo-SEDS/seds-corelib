@@ -235,13 +235,18 @@ static int run_neutral_names(void)
     seds_core_port_t port = {0};
     port.log_sink = sink;
     seds_core_config_t cfg = SEDS_CORE_CONFIG_DEFAULT;
-    static uint32_t extra[1];
-    extra[0] = urgent_u;
-    cfg.safety = (seds_core_safety_types_t){stop, order, 0, 0, extra, 1};
+    static uint32_t ids[3];
+    ids[0] = stop;
+    ids[1] = order;
+    ids[2] = urgent_u;
+    cfg.safety = (seds_core_safety_types_t){ids, 3};
     cfg.no_batch = false; /* batching on below, to show the declared type skips it */
 
     /* An unknown type: refused before anything is declared. */
-    seds_core_safety_types_t bogus = {stop, 0x7EADBEEFU, 0, 0, NULL, 0};
+    static uint32_t bogus_ids[2];
+    bogus_ids[0] = stop;
+    bogus_ids[1] = 0x7EADBEEFU;
+    seds_core_safety_types_t bogus = {bogus_ids, 2};
     CHECK(!seds_dtype_exists(0x7EADBEEFU));
     CHECK(seds_core_init(&port, NULL) == SEDS_CORE_ERR_ARG);
     CHECK(seds_core_declare_safety_types(&bogus) == SEDS_CORE_ERR_UNKNOWN_TYPE);
@@ -334,7 +339,9 @@ static int run_abort_name(void)
     seds_core_port_t port = {0};
     port.log_sink = sink;
     seds_core_config_t cfg = SEDS_CORE_CONFIG_DEFAULT;
-    cfg.safety.abort = abort_id;
+    static uint32_t abort_ids[1];
+    abort_ids[0] = abort_id;
+    cfg.safety = (seds_core_safety_types_t){abort_ids, 1};
     REQUIRE(seds_core_init(&port, &cfg) == SEDS_CORE_OK);
     g_a_to_b.drop = false;
     printf("owed list:\n");

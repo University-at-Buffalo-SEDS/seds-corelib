@@ -12,7 +12,8 @@ static void setup(bool with_router)
     fake_add_type(T_ABORT);
     const seds_core_port_t port = fake_port();
     seds_core_config_t cfg = SEDS_CORE_CONFIG_DEFAULT;
-    cfg.safety.abort = T_ABORT;
+    static const uint32_t ids[] = {T_ABORT};
+    cfg.safety = (seds_core_safety_types_t){ids, 1};
     cfg.log_error_type = T_LOG;
     cfg.router_init = fake_router_init;
     CHECK_EQ(seds_core_init(&port, &cfg), SEDS_CORE_OK);
@@ -85,7 +86,8 @@ static void test_errors(void)
     fake_reset();
     fake_add_type(T_ABORT);
     seds_core_config_t cfg = SEDS_CORE_CONFIG_DEFAULT;
-    cfg.safety.abort = T_ABORT;
+    static const uint32_t ids[] = {T_ABORT};
+    cfg.safety = (seds_core_safety_types_t){ids, 1};
     const seds_core_port_t port = fake_port();
     CHECK_EQ(seds_core_init(&port, &cfg), SEDS_CORE_OK);
     CHECK_EQ(seds_core_log_error(true, "x"), SEDS_BAD_ARG);

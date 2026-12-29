@@ -32,6 +32,15 @@ static void board_log(void *ctx, const char *text, size_t len)
     fwrite(text, 1, len, stdout);
 }
 
+/* The board's safety types: a constant table from its schema. */
+SEDS_CORE_SAFETY_TABLE(k_safety, SEDS_DT_ABORT, SEDS_DT_FLIGHT_COMMAND, SEDS_DT_VALVE_COMMAND,
+                       SEDS_DT_ACTUATOR_COMMAND);
+
+/* A board that takes only SAFETY needs no port and no seds_core_init():
+ *   if (seds_core_declare_safety_types(&k_safety) != SEDS_CORE_OK) stop;
+ *   (void)seds_core_tuning_no_batch(true);
+ * The failed type is seds_core_safety_failed_type(). */
+
 /* Called from main() before the router is made (the urgent table is
  * process-wide). Returns false when the board must not go on: a board that
  * cannot declare ABORT urgent stops here and says so. */
@@ -43,7 +52,7 @@ bool board_corelib_init(void)
         .router_unlock = board_unlock,
         .log_sink = board_log,
     };
-    seds_core_config_t cfg = SEDS_CORE_CONFIG_FROM_SCHEMA;
+    seds_core_config_t cfg = SEDS_CORE_CONFIG_FROM_SCHEMA(k_safety);
     return seds_core_init(&port, &cfg) == SEDS_CORE_OK;
 }
 

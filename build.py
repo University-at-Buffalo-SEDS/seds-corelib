@@ -8,7 +8,7 @@
                                   is installed
   ./build.py test --no-integration
   ./build.py test --sedsnet-dir ../SEDSnet     use a local SEDSnet checkout
-  ./build.py size                 per-module .text/.data/.bss for thumbv7em (-Os)
+  ./build.py size                 linked .text/.data/.bss per module and combination, thumbv7em (-Os)
   ./build.py build                configure and build the library (host)
   ./build.py clean                remove build/
 
@@ -121,6 +121,8 @@ def command_size(args: argparse.Namespace) -> None:
     extra = ["--json", args.json] if args.json else []
     for d in args.define:
         extra += ["--define", d]
+    if args.board_crc32:
+        extra += ["--board-crc32", args.board_crc32]
     size_report.main(["--cc", args.arm_cc] + extra)
 
 
@@ -156,7 +158,8 @@ def main() -> None:
     s = sub.add_parser("size", help="per-module sizes for thumbv7em")
     s.add_argument("--arm-cc", default="arm-none-eabi-gcc")
     s.add_argument("--json", help="also write the figures as JSON here")
-    s.add_argument("--define", "-D", action="append", default=[], help="extra definition, e.g. SEDS_CORE_FAIL_TEXT=0")
+    s.add_argument("--define", "-D", action="append", default=[], help="extra definition, e.g. SEDS_CORE_FAIL_REPORT=1")
+    s.add_argument("--board-crc32", help="a board's board_crc32.c to measure as the CRC32 baseline")
     s.set_defaults(func=command_size)
 
     c = sub.add_parser("clean", help="remove build/")

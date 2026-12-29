@@ -5,6 +5,11 @@
 # with the consumer's toolchain and flags; modules are options so a board
 # builds only what it uses.
 cmake_minimum_required(VERSION 3.20)
+# A board may set the string options below as normal variables before
+# FetchContent_MakeAvailable(); with CMP0126 NEW, set(CACHE) keeps them.
+if(POLICY CMP0126)
+    cmake_policy(SET CMP0126 NEW)
+endif()
 
 file(READ "${CMAKE_CURRENT_LIST_DIR}/VERSION" _seds_core_version)
 string(STRIP "${_seds_core_version}" _seds_core_version)
@@ -25,7 +30,20 @@ option(SEDS_CORE_WITH_HEALTH "Shared BOARD_HEALTH words and temperature packing 
 option(SEDS_CORE_WITH_ROUTER "Locked SEDSnet wrappers, queue pumps, local Unix time" ON)
 
 option(SEDS_CORE_LOG_USE_BYTES "LOG sends with seds_router_log_bytes_ex (as the FC) instead of log_string_ex" OFF)
-option(SEDS_CORE_FAIL_TEXT "Failure reports name what failed (OFF: status number, type and SEDSnet code only; smaller)" ON)
+if(CMAKE_CROSSCOMPILING)
+    set(_seds_core_fail_report_default OFF)
+else()
+    set(_seds_core_fail_report_default ON)
+endif()
+option(SEDS_CORE_FAIL_REPORT "Keep failures in seds_core_last_failure() and write them as text lines to log_sink (OFF: the returned status only; smaller). Default OFF when cross-compiling"
+       ${_seds_core_fail_report_default})
+set(SEDS_CORE_TIMESYNC_ROLE "config" CACHE STRING
+    "ROUTER time-sync role: config (run time, from seds_core_config_t), consumer or source (fixed: smaller)")
+set_property(CACHE SEDS_CORE_TIMESYNC_ROLE PROPERTY STRINGS config consumer source)
+set(SEDS_CORE_CRC32_HW_FN "" CACHE STRING
+    "CRC32: the board's hardware CRC function, called by name (no function pointer). Empty: pass it to seds_core_crc32_install()")
+set(SEDS_CORE_CRC32_HW_HEADER "" CACHE FILEPATH
+    "CRC32 direct call: a board header that defines the function (may be static inline) and optionally SEDS_CORE_CRC32_HW_SETUP()")
 
 if(SEDS_CORE_WITH_PERSIST AND NOT SEDS_CORE_WITH_CRC32)
     message(STATUS "seds-corelib: PERSIST needs CRC32; turning SEDS_CORE_WITH_CRC32 on")
@@ -50,7 +68,8 @@ if(SEDS_CORELIB_TEST_SEDSNET AND NOT TARGET ${SEDS_CORELIB_SEDSNET_TARGET})
     include(cmake/seds_corelib_sedsnet_host.cmake)
 endif()
 
-set(_seds_core_sources "${CMAKE_CURRENT_LIST_DIR}/src/core.c" "${CMAKE_CURRENT_LIST_DIR}/src/safety.c")
+set(_seds_core_sources "${CMAKE_CURRENT_LIST_DIR}/src/core.c" "${CMAKE_CURRENT_LIST_DIR}/src/safety.c"
+    "${CMAKE_CURRENT_LIST_DIR}/src/report.c")
 set(_seds_core_defs "")
 foreach(_m STAMP CRC32 LOG PERSIST HEALTH ROUTER)
     if(SEDS_CORE_WITH_${_m})
@@ -80,8 +99,24 @@ target_compile_definitions(seds_corelib PUBLIC ${_seds_core_defs})
 if(SEDS_CORE_LOG_USE_BYTES)
     target_compile_definitions(seds_corelib PRIVATE SEDS_CORE_LOG_USE_BYTES=1)
 endif()
-if(NOT SEDS_CORE_FAIL_TEXT)
-    target_compile_definitions(seds_corelib PRIVATE SEDS_CORE_FAIL_TEXT=0)
+if(SEDS_CORE_TIMESYNC_ROLE STREQUAL "consumer")
+    target_compile_definitions(seds_corelib PRIVATE SEDS_CORE_TIMESYNC_ROLE=1)
+elseif(SEDS_CORE_TIMESYNC_ROLE STREQUAL "source")
+    target_compile_definitions(seds_corelib PRIVATE SEDS_CORE_TIMESYNC_ROLE=2)
+elseif(NOT SEDS_CORE_TIMESYNC_ROLE STREQUAL "config")
+    message(FATAL_ERROR "SEDS_CORE_TIMESYNC_ROLE must be config, consumer or source")
+endif()
+if(NOT SEDS_CORE_CRC32_HW_FN STREQUAL "")
+    target_compile_definitions(seds_corelib PRIVATE SEDS_CORE_CRC32_HW=${SEDS_CORE_CRC32_HW_FN})
+endif()
+if(NOT SEDS_CORE_CRC32_HW_HEADER STREQUAL "")
+    if(SEDS_CORE_CRC32_HW_FN STREQUAL "")
+        message(FATAL_ERROR "SEDS_CORE_CRC32_HW_HEADER needs SEDS_CORE_CRC32_HW_FN")
+    endif()
+    target_compile_definitions(seds_corelib PRIVATE "SEDS_CORE_CRC32_HW_HEADER=\"${SEDS_CORE_CRC32_HW_HEADER}\"")
+endif()
+if(NOT SEDS_CORE_FAIL_REPORT)
+    target_compile_definitions(seds_corelib PUBLIC SEDS_CORE_FAIL_REPORT=0)
 endif()
 
 if(TARGET ${SEDS_CORELIB_SEDSNET_TARGET})

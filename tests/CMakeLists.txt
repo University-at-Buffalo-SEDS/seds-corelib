@@ -16,7 +16,7 @@ target_link_options(seds_corelib_unit PUBLIC ${_seds_core_san})
 # Every library source also builds with the strict warnings in the real target.
 target_compile_options(seds_corelib PRIVATE ${_seds_core_warn})
 
-set(_seds_core_unit_tests safety stamp_health)
+set(_seds_core_unit_tests safety safety_standalone stamp_health)
 if(SEDS_CORE_WITH_CRC32)
     list(APPEND _seds_core_unit_tests crc32)
 endif()
@@ -35,21 +35,57 @@ foreach(_t IN LISTS _seds_core_unit_tests)
     add_test(NAME unit_${_t} COMMAND test_${_t})
 endforeach()
 
-# The same library with the two size options (LOG through log_bytes_ex,
-# failure reports without texts), for the tests that do not read the texts.
+# The same library with every size option: LOG through log_bytes_ex, no
+# failure texts, a fixed consumer time-sync role, the direct-call CRC32
+# (fake_crc32_hw in unit/fake_port.c). Run by the tests that do not read the
+# failure texts, plus the tests made for these options.
 add_library(seds_corelib_unit_alt STATIC ${SEDS_CORELIB_SOURCES} stub/sedsnet_fake.c unit/fake_port.c)
 set_target_properties(seds_corelib_unit_alt PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_include_directories(seds_corelib_unit_alt PUBLIC "${PROJECT_SOURCE_DIR}/include" stub unit)
 target_compile_definitions(seds_corelib_unit_alt PUBLIC ${SEDS_CORELIB_DEFINITIONS}
-                           SEDS_CORE_LOG_USE_BYTES=1 SEDS_CORE_FAIL_TEXT=0)
+                           SEDS_CORE_LOG_USE_BYTES=1 SEDS_CORE_FAIL_REPORT=0 SEDS_CORE_TIMESYNC_ROLE=1)
+if(SEDS_CORE_WITH_CRC32)
+    target_compile_definitions(seds_corelib_unit_alt PUBLIC SEDS_CORE_CRC32_HW=fake_crc32_hw
+                               SEDS_CORE_CRC32_DIRECT_TEST=1
+                               "SEDS_CORE_CRC32_HW_HEADER=\"${CMAKE_CURRENT_SOURCE_DIR}/unit/fake_crc32_hw.h\"")
+endif()
 target_compile_options(seds_corelib_unit_alt PUBLIC ${_seds_core_warn} ${_seds_core_san})
 target_link_options(seds_corelib_unit_alt PUBLIC ${_seds_core_san})
-foreach(_t IN ITEMS log persist router)
-    if(TARGET test_${_t})
+set(_seds_core_alt_tests log persist router safety_standalone)
+if(SEDS_CORE_WITH_CRC32)
+    list(APPEND _seds_core_alt_tests crc32_direct)
+endif()
+foreach(_t IN LISTS _seds_core_alt_tests)
+    if(TARGET test_${_t} OR _t STREQUAL "crc32_direct" OR _t STREQUAL "safety_standalone")
         add_executable(test_${_t}_alt unit/test_${_t}.c)
         target_link_libraries(test_${_t}_alt PRIVATE seds_corelib_unit_alt)
         add_test(NAME unit_${_t}_size_options COMMAND test_${_t}_alt)
     endif()
+endforeach()
+
+# A third build: a fixed time source, the direct-call CRC32 without a header
+# (corelib declares the function), failure texts on.
+add_library(seds_corelib_unit_src STATIC ${SEDS_CORELIB_SOURCES} stub/sedsnet_fake.c unit/fake_port.c)
+set_target_properties(seds_corelib_unit_src PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+target_include_directories(seds_corelib_unit_src PUBLIC "${PROJECT_SOURCE_DIR}/include" stub unit)
+target_compile_definitions(seds_corelib_unit_src PUBLIC ${SEDS_CORELIB_DEFINITIONS} SEDS_CORE_TIMESYNC_ROLE=2)
+if(SEDS_CORE_WITH_CRC32)
+    target_compile_definitions(seds_corelib_unit_src PUBLIC SEDS_CORE_CRC32_HW=fake_crc32_hw
+                               SEDS_CORE_CRC32_DIRECT_TEST=1)
+endif()
+target_compile_options(seds_corelib_unit_src PUBLIC ${_seds_core_warn} ${_seds_core_san})
+target_link_options(seds_corelib_unit_src PUBLIC ${_seds_core_san})
+set(_seds_core_src_tests safety)
+if(SEDS_CORE_WITH_CRC32)
+    list(APPEND _seds_core_src_tests crc32_direct)
+endif()
+if(SEDS_CORE_WITH_ROUTER)
+    list(APPEND _seds_core_src_tests router)
+endif()
+foreach(_t IN LISTS _seds_core_src_tests)
+    add_executable(test_${_t}_src unit/test_${_t}.c)
+    target_link_libraries(test_${_t}_src PRIVATE seds_corelib_unit_src)
+    add_test(NAME unit_${_t}_source_build COMMAND test_${_t}_src)
 endforeach()
 
 # The example board file compiles and runs against the fake.

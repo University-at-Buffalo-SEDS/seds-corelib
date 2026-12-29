@@ -127,3 +127,25 @@ SedsResult fake_router_init(void *ctx)
     seds_core_set_router(g_fake_router_to_make);
     return SEDS_OK;
 }
+
+/* The "hardware" CRC for the direct-call build (SEDS_CORE_CRC32_HW=fake_crc32_hw). */
+int g_fake_crc_mode;
+int g_fake_crc_calls;
+int g_fake_crc_setups;
+void fake_crc32_setup(void);
+void fake_crc32_setup(void) { ++g_fake_crc_setups; }
+static uint32_t ref_crc32(uint32_t crc, const uint8_t *d, size_t n)
+{
+    crc = ~crc;
+    while (n--) {
+        crc ^= *d++;
+        for (int k = 0; k < 8; ++k) crc = (crc >> 1) ^ (0xEDB88320U & (0U - (crc & 1U)));
+    }
+    return ~crc;
+}
+uint32_t fake_crc32_hw(uint32_t crc, const uint8_t *data, size_t len);
+uint32_t fake_crc32_hw(uint32_t crc, const uint8_t *data, size_t len)
+{
+    ++g_fake_crc_calls;
+    return ref_crc32(crc, data, len) ^ ((g_fake_crc_mode == 1 && len == 7U) ? 1U : 0U);
+}

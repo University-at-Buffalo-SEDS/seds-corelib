@@ -114,7 +114,7 @@ int main(void)
     bad.size = SEDS_CORE_RECORD_MAX + 1;
     CHECK_EQ(seds_core_record_load(&bad, &out, NULL), SEDS_CORE_ERR_TOO_BIG);
     CHECK_EQ(seds_core_record_load(&k_rec, NULL, NULL), SEDS_CORE_ERR_ARG);
-    CHECK_EQ(seds_core_init(NULL, NULL), SEDS_CORE_ERR_ARG); /* no ABORT given; port cleared */
+    CHECK_EQ(seds_core_init(NULL, NULL), SEDS_CORE_ERR_ARG); /* no configuration; port cleared */
     CHECK_EQ(seds_core_record_load(&k_rec, &out, NULL), SEDS_CORE_ERR_NOT_READY);
     TEST_MAIN_END();
 }

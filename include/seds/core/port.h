@@ -74,22 +74,24 @@ typedef struct {
 } seds_core_port_t;
 
 /* ---- the safety types (see safety.h) ----
- * Type IDs from the board's schema (sedsnet_config.h). abort is required;
- * 0 elsewhere = this board has no such type. extra: further types to declare
- * urgent (e.g. a board-only command). */
+ * A constant table of type IDs from the board's schema (sedsnet_config.h).
+ * ids[0] is ABORT and is required; the others are the board's urgent
+ * commands (flight, valve, actuator, a board-only command...). A 0 entry is
+ * skipped, so one table can name a type only some builds have. At most 8
+ * entries (SEDSnet's urgent table). */
 typedef struct {
-    uint32_t abort;
-    uint32_t flight_command;
-    uint32_t valve_command;
-    uint32_t actuator_command;
-    const uint32_t *extra;
-    uint8_t extra_count;
+    const uint32_t *ids;
+    uint8_t count;
 } seds_core_safety_types_t;
 
-/* The four standard types by their generated schema macros, for a board
- * whose sedsnet_config.h defines all four. */
-#define SEDS_CORE_SAFETY_TYPES(abort_, flight_, valve_, actuator_) \
-    { (uint32_t)(abort_), (uint32_t)(flight_), (uint32_t)(valve_), (uint32_t)(actuator_), NULL, 0U }
+/* Declares a file-scope constant table:
+ *   SEDS_CORE_SAFETY_TABLE(k_safety, SEDS_DT_ABORT, SEDS_DT_FLIGHT_COMMAND,
+ *                          SEDS_DT_VALVE_COMMAND);
+ *   ... seds_core_declare_safety_types(&k_safety); */
+#define SEDS_CORE_SAFETY_TABLE(name_, ...)                                             \
+    static const uint32_t name_##_ids[] = {__VA_ARGS__};                                \
+    static const seds_core_safety_types_t name_ = {                                     \
+        name_##_ids, (uint8_t)(sizeof(name_##_ids) / sizeof(name_##_ids[0]))}
 
 /* ---- time sync settings (ROUTER module) ----
  * master_priority < 0: this board is a consumer and announces
@@ -130,33 +132,39 @@ typedef struct {
 
 /* Defaults: declare the safety types, no batching, no compression, the
  * standard time sync. The board still fills .safety and .log_error_type:
+ *   SEDS_CORE_SAFETY_TABLE(k_safety, SEDS_DT_ABORT, ...);
  *   seds_core_config_t cfg = SEDS_CORE_CONFIG_DEFAULT;
- *   cfg.safety = (seds_core_safety_types_t)SEDS_CORE_SAFETY_TYPES(...); */
+ *   cfg.safety = k_safety; */
 #define SEDS_CORE_CONFIG_DEFAULT                                     \
     {                                                                \
-        { 0U, 0U, 0U, 0U, NULL, 0U }, true, true, true, 0U, NULL,    \
+        { NULL, 0U }, true, true, true, 0U, NULL,                    \
         SEDS_CORE_TIMESYNC_DEFAULT                                   \
     }
 
-/* The usual board: the defaults with the type IDs taken from the board's
- * generated sedsnet_config.h (SEDS_DT_ABORT, SEDS_DT_FLIGHT_COMMAND,
- * SEDS_DT_VALVE_COMMAND, SEDS_DT_ACTUATOR_COMMAND, SEDS_DT_TELEMETRY_ERROR).
- * The macros expand in the board's file, so corelib holds no type IDs:
- *   seds_core_config_t cfg = SEDS_CORE_CONFIG_FROM_SCHEMA;
- * A board without one of those types fills .safety itself. */
-#define SEDS_CORE_CONFIG_FROM_SCHEMA                                                   \
+/* The usual board: the defaults with its safety table and the error string
+ * type from the board's generated sedsnet_config.h. The macros expand in the
+ * board's file, so corelib holds no type IDs:
+ *   SEDS_CORE_SAFETY_TABLE(k_safety, SEDS_DT_ABORT, SEDS_DT_FLIGHT_COMMAND,
+ *                          SEDS_DT_VALVE_COMMAND, SEDS_DT_ACTUATOR_COMMAND);
+ *   seds_core_config_t cfg = SEDS_CORE_CONFIG_FROM_SCHEMA(k_safety); */
+#define SEDS_CORE_CONFIG_FROM_SCHEMA(safety_table_)                                    \
     {                                                                                  \
-        SEDS_CORE_SAFETY_TYPES(SEDS_DT_ABORT, SEDS_DT_FLIGHT_COMMAND,                  \
-                               SEDS_DT_VALVE_COMMAND, SEDS_DT_ACTUATOR_COMMAND),       \
+        { (safety_table_).ids, (safety_table_).count },                                \
         true, true, true, (uint32_t)SEDS_DT_TELEMETRY_ERROR, NULL,                     \
         SEDS_CORE_TIMESYNC_DEFAULT                                                     \
     }
 
 /* Copies port and cfg into static storage (both may be stack objects), then
  * declares the safety types and sets the tuning when configured. Stops at
- * the first failure and returns it (also reported through log_sink and
- * seds_core_last_failure()). port NULL = no port functions. cfg NULL =
- * defaults (which fail: no ABORT type given). May be called again. */
+ * the first failure and returns it. With SEDS_CORE_FAIL_REPORT on (the
+ * default for host builds) it is also kept in seds_core_last_failure() and
+ * written as a line to log_sink, and so are later SAFETY and CRC32
+ * failures; off (the default when cross-compiling) the status is all.
+ * port NULL = no port functions. cfg NULL = SEDS_CORE_ERR_ARG (a board always
+ * names at least its ABORT type). May be called again.
+ *
+ * Only LOG, PERSIST and ROUTER need it (they use the port). SAFETY, CRC32,
+ * STAMP and HEALTH work without it and then link none of the core. */
 seds_core_status_t seds_core_init(const seds_core_port_t *port, const seds_core_config_t *cfg);
 
 /* The copies seds_core_init() keeps (all zero before the first call). */
@@ -164,14 +172,18 @@ const seds_core_port_t *seds_core_port(void);
 const seds_core_config_t *seds_core_config(void);
 
 /* The most recent failure, for a health report. status SEDS_CORE_OK = none.
- * type: the type ID involved (0 = none); sedsnet: the SEDSnet result (0 = none). */
+ * type: the type ID involved (0 = none); sedsnet: the SEDSnet result (0 = none).
+ * Only with SEDS_CORE_FAIL_REPORT (CMake sets the definition for users of
+ * seds::corelib). */
 typedef struct {
     seds_core_status_t status;
     uint32_t type;
     int32_t sedsnet;
     uint32_t count; /* failures since boot */
 } seds_core_failure_t;
+#if !defined(SEDS_CORE_FAIL_REPORT) || SEDS_CORE_FAIL_REPORT
 seds_core_failure_t seds_core_last_failure(void);
+#endif
 
 /* ---- the router corelib calls use (set by the board after seds_router_new) ---- */
 void seds_core_set_router(SedsRouter *router);

@@ -21,15 +21,22 @@ extern "C" {
  * a missing ABORT or more than 8 types declares nothing and returns
  * SEDS_CORE_ERR_UNKNOWN_TYPE / SEDS_CORE_ERR_ARG. A refusal from SEDSnet
  * (urgent table full) returns SEDS_CORE_ERR_URGENT_FULL; the types declared
- * before it stay declared (urgent is the safe side). Every failure is
- * reported through the port's log_sink and seds_core_last_failure().
- * Declaring a type twice is harmless. The table is process-wide: call it
- * before the first frame; router creation may come before or after.
- * t NULL = the types in the configuration given to seds_core_init(). */
+ * before it stay declared (urgent is the safe side). Declaring a type twice
+ * is harmless. The table is process-wide: call it before the first frame;
+ * router creation may come before or after.
+ *
+ * Usable on its own: SAFETY never refers to the port, the configuration or
+ * the router, so a board that calls only this (and seds_core_tuning_no_batch)
+ * links about 190 bytes. A failure is the returned status plus
+ * seds_core_safety_failed_type(); with SEDS_CORE_FAIL_REPORT and after
+ * seds_core_init() it is also written to the port's log_sink and kept in
+ * seds_core_last_failure(). seds_core_init() calls this with cfg.safety. */
 seds_core_status_t seds_core_declare_safety_types(const seds_core_safety_types_t *t);
 
 /* true after seds_core_declare_safety_types() succeeded. */
 bool seds_core_safety_declared(void);
+/* The type the last failed declaration stopped at (0 = none named). */
+uint32_t seds_core_safety_failed_type(void);
 
 /* Read-modify-write of SEDSnet's runtime tuning: batch_max_delay_ms = 0 (no
  * frame waits for a delta batch) and, with also_no_compress,

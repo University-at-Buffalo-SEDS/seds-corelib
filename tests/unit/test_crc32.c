@@ -71,8 +71,9 @@ int main(void)
     CHECK_EQ(seds_core_crc32_install(bad_hw), SEDS_CORE_ERR_ARG);
     CHECK_EQ(seds_core_crc32_state(), 2);
     CHECK(g_fake.crc_fn == NULL);
-    CHECK(fake_sink_has("crc32: hardware self-test failed"));
+    CHECK_EQ(seds_core_last_failure().status, SEDS_CORE_OK); /* state 2 says it; not a failure report */
     CHECK_EQ(seds_core_crc32_install(NULL), SEDS_CORE_ERR_ARG);
+    CHECK(fake_sink_has("crc32: no hardware function"));
 
     CHECK_EQ(seds_core_crc32_install(good_hw), SEDS_CORE_OK);
     CHECK_EQ(seds_core_crc32_state(), 1);

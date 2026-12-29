@@ -12,7 +12,8 @@ static void setup(int32_t master_priority)
     fake_add_type(T_ABORT);
     const seds_core_port_t port = fake_port();
     seds_core_config_t cfg = SEDS_CORE_CONFIG_DEFAULT;
-    cfg.safety.abort = T_ABORT;
+    static const uint32_t ids[] = {T_ABORT};
+    cfg.safety = (seds_core_safety_types_t){ids, 1};
     cfg.timesync.master_priority = master_priority;
     CHECK_EQ(seds_core_init(&port, &cfg), SEDS_CORE_OK);
     seds_core_set_router(k_router);
@@ -88,6 +89,13 @@ static void test_utc(void)
 
 static void test_timesync_consumer(void)
 {
+#if defined(SEDS_CORE_TIMESYNC_ROLE) && SEDS_CORE_TIMESYNC_ROLE == 2
+    /* Built as a fixed source: the configuration cannot make it a consumer. */
+    setup(-1);
+    CHECK_EQ(seds_core_configure_timesync_locked(k_router), SEDS_OK);
+    CHECK_EQ(g_fake.ts_role, 1);
+    return;
+#endif
     setup(-1);
     CHECK_EQ(seds_core_configure_timesync_locked(k_router), SEDS_OK);
     CHECK_EQ(g_fake.ts_role, 0);
@@ -107,6 +115,18 @@ static void test_timesync_consumer(void)
 
 static void test_timesync_source(void)
 {
+#if defined(SEDS_CORE_TIMESYNC_ROLE) && SEDS_CORE_TIMESYNC_ROLE == 1
+    /* Built as a fixed consumer: a source configuration changes nothing. */
+    setup(1);
+    seds_core_set_unix_time_ms(1767225599999ULL);
+    CHECK_EQ(seds_core_unix_ms(), 0);
+    CHECK_EQ(seds_core_configure_timesync_locked(k_router), SEDS_OK);
+    CHECK_EQ(g_fake.ts_role, 0);
+    CHECK_EQ(g_fake.ts_priority, 100);
+    CHECK_EQ(g_fake.datetime_calls, 0);
+    CHECK_EQ(g_port_state.lock_depth, 0);
+    return;
+#endif
     setup(1);
     seds_core_set_router(NULL);
     seds_core_set_unix_time_ms(1767225599999ULL); /* before the router: kept */

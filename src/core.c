@@ -10,7 +10,6 @@
 seds_core_port_t seds_core__port;
 seds_core_config_t seds_core__cfg; /* zero (.bss) until seds_core_init() */
 SedsRouter *seds_core__router;
-static seds_core_failure_t s_failure;
 
 const seds_core_port_t *seds_core_port(void) { return &seds_core__port; }
 const seds_core_config_t *seds_core_config(void) { return &seds_core__cfg; }
@@ -21,6 +20,9 @@ void seds_core__sink(const char *text, size_t len)
         seds_core__port.log_sink(seds_core__port.ctx, text, len);
     }
 }
+
+#if SEDS_CORE_FAIL_REPORT
+static seds_core_failure_t s_failure;
 
 static size_t put_text(char *dst, size_t at, size_t cap, const char *s)
 {
@@ -94,20 +96,27 @@ seds_core_failure_t seds_core_last_failure(void)
     if (crit) seds_core__port.crit_exit(seds_core__port.ctx, saved);
     return copy;
 }
+#endif /* SEDS_CORE_FAIL_REPORT */
 
 seds_core_status_t seds_core_init(const seds_core_port_t *port, const seds_core_config_t *cfg)
 {
-    static const seds_core_config_t k_defaults = SEDS_CORE_CONFIG_DEFAULT;
     if (port != NULL) {
         seds_core__port = *port;
     } else {
         memset(&seds_core__port, 0, sizeof seds_core__port);
     }
-    seds_core__cfg = cfg != NULL ? *cfg : k_defaults;
+#if SEDS_CORE_FAIL_REPORT
+    seds_core__report = seds_core__fail;
+#endif
+    if (cfg == NULL) {
+        memset(&seds_core__cfg, 0, sizeof seds_core__cfg);
+        return SEDS_CORE_FAIL(SEDS_CORE_ERR_ARG, "init: no configuration", 0U, 0);
+    }
+    seds_core__cfg = *cfg;
 
     seds_core_status_t st = SEDS_CORE_OK;
     if (seds_core__cfg.declare_safety) {
-        st = seds_core_declare_safety_types(NULL);
+        st = seds_core_declare_safety_types(&seds_core__cfg.safety);
         if (st != SEDS_CORE_OK) return st;
     }
     if (seds_core__cfg.no_batch) {

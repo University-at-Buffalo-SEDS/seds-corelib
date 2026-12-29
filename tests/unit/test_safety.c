@@ -15,10 +15,12 @@ static void setup(void)
     fake_add_type(T_LOG);
 }
 
+SEDS_CORE_SAFETY_TABLE(k_safety, T_ABORT, T_FLIGHT, T_VALVE, T_ACT);
+
 static seds_core_config_t board_cfg(void)
 {
     seds_core_config_t cfg = SEDS_CORE_CONFIG_DEFAULT;
-    cfg.safety = (seds_core_safety_types_t)SEDS_CORE_SAFETY_TYPES(T_ABORT, T_FLIGHT, T_VALVE, T_ACT);
+    cfg.safety = k_safety;
     cfg.log_error_type = T_LOG;
     return cfg;
 }
@@ -49,7 +51,8 @@ static void test_unknown_type_declares_nothing(void)
 {
     setup();
     seds_core_config_t cfg = board_cfg();
-    cfg.safety.valve_command = 0x2222; /* not in the schema */
+    static const uint32_t ids[] = {T_ABORT, T_FLIGHT, 0x2222 /* not in the schema */, T_ACT};
+    cfg.safety = (seds_core_safety_types_t){ids, 4};
     const seds_core_port_t port = fake_port();
     CHECK_EQ(seds_core_init(&port, &cfg), SEDS_CORE_ERR_UNKNOWN_TYPE);
     CHECK_EQ(fake_urgent_count(), 0);
@@ -66,10 +69,15 @@ static void test_missing_abort_is_an_error(void)
 {
     setup();
     const seds_core_port_t port = fake_port();
-    CHECK_EQ(seds_core_init(&port, NULL), SEDS_CORE_ERR_ARG); /* defaults name no ABORT */
-    CHECK(fake_sink_has("no ABORT type given"));
-    seds_core_safety_types_t t = SEDS_CORE_SAFETY_TYPES(0, T_FLIGHT, 0, 0);
+    CHECK_EQ(seds_core_init(&port, NULL), SEDS_CORE_ERR_ARG); /* no configuration */
+    CHECK(fake_sink_has("seds_core: init: no configuration (-1)"));
+    seds_core_config_t none = SEDS_CORE_CONFIG_DEFAULT; /* names no ABORT */
+    CHECK_EQ(seds_core_init(&port, &none), SEDS_CORE_ERR_ARG);
+    CHECK(fake_sink_has("no ABORT type or bad table"));
+    static const uint32_t ids[] = {0, T_FLIGHT};
+    seds_core_safety_types_t t = {ids, 2};
     CHECK_EQ(seds_core_declare_safety_types(&t), SEDS_CORE_ERR_ARG);
+    CHECK_EQ(seds_core_declare_safety_types(NULL), SEDS_CORE_ERR_ARG);
     CHECK_EQ(fake_urgent_count(), 0);
 }
 
@@ -82,7 +90,7 @@ static void test_full_table_fails_loudly(void)
     CHECK_EQ(seds_core_init(&port, &cfg), SEDS_CORE_OK);
     /* Another part of the firmware filled 6 slots. */
     for (uint32_t i = 0; i < 6; ++i) CHECK(seds_dtype_set_scheduling_class(0x3000 + i, -1));
-    CHECK_EQ(seds_core_declare_safety_types(NULL), SEDS_CORE_ERR_URGENT_FULL);
+    CHECK_EQ(seds_core_declare_safety_types(&cfg.safety), SEDS_CORE_ERR_URGENT_FULL);
     CHECK(fake_is_urgent(T_ABORT)); /* declared before the refusal: kept */
     CHECK(fake_is_urgent(T_FLIGHT));
     CHECK(!fake_is_urgent(T_VALVE));
@@ -97,30 +105,36 @@ static void test_board_without_some_types_and_extra(void)
     fake_add_type(0x4444);
     const seds_core_port_t port = fake_port();
     seds_core_config_t cfg = board_cfg();
-    static const uint32_t extra[] = {0x4444, T_ABORT /* duplicate: once */};
-    cfg.safety = (seds_core_safety_types_t){T_ABORT, 0, 0, T_ACT, extra, 2};
+    /* 0 = a type this build does not have; a duplicate is declared twice (harmless) */
+    static const uint32_t ids[] = {T_ABORT, 0, 0, T_ACT, 0x4444, T_ABORT};
+    cfg.safety = (seds_core_safety_types_t){ids, 6};
     CHECK_EQ(seds_core_init(&port, &cfg), SEDS_CORE_OK);
     CHECK_EQ(fake_urgent_count(), 3);
     CHECK(fake_is_urgent(0x4444));
     CHECK(!fake_is_urgent(T_FLIGHT));
     /* twice is harmless */
-    CHECK_EQ(seds_core_declare_safety_types(NULL), SEDS_CORE_OK);
+    CHECK_EQ(seds_core_declare_safety_types(&cfg.safety), SEDS_CORE_OK);
     CHECK_EQ(fake_urgent_count(), 3);
 }
 
 static void test_too_many_types(void)
 {
     setup();
-    uint32_t extra[8];
-    for (uint32_t i = 0; i < 8; ++i) {
-        extra[i] = 0x5000 + i;
-        fake_add_type(extra[i]);
+    uint32_t ids[9];
+    ids[0] = T_ABORT;
+    for (uint32_t i = 1; i < 9; ++i) {
+        ids[i] = 0x5000 + i;
+        fake_add_type(ids[i]);
     }
-    seds_core_safety_types_t t = {T_ABORT, 0, 0, 0, extra, 8};
+    seds_core_safety_types_t t = {ids, 9};
     CHECK_EQ(seds_core_declare_safety_types(&t), SEDS_CORE_ERR_ARG);
     CHECK_EQ(g_fake.set_class_calls, 0);
-    t.extra_count = 2;
-    t.extra = NULL;
+    t.count = 8;
+    CHECK_EQ(seds_core_declare_safety_types(&t), SEDS_CORE_OK);
+    t.ids = NULL;
+    CHECK_EQ(seds_core_declare_safety_types(&t), SEDS_CORE_ERR_ARG);
+    t.ids = ids;
+    t.count = 0;
     CHECK_EQ(seds_core_declare_safety_types(&t), SEDS_CORE_ERR_ARG);
 }
 
@@ -132,11 +146,11 @@ static void test_tuning_failures_reported(void)
     g_fake.tuning_get_result = SEDS_ERR;
     CHECK_EQ(seds_core_init(&port, &cfg), SEDS_CORE_ERR_SEDSNET);
     CHECK_EQ(seds_core_last_failure().sedsnet, SEDS_ERR);
-    CHECK(fake_sink_has("tuning: read refused (-4) sedsnet=-1"));
+    CHECK(fake_sink_has("tuning: refused (-4) sedsnet=-1"));
     g_fake.tuning_get_result = SEDS_OK;
     g_fake.tuning_set_result = SEDS_BAD_ARG;
     CHECK_EQ(seds_core_tuning_no_batch(false), SEDS_CORE_ERR_SEDSNET);
-    CHECK(fake_sink_has("tuning: write refused (-4) sedsnet=-10"));
+    CHECK(fake_sink_has("tuning: refused (-4) sedsnet=-10"));
     g_fake.tuning_set_result = SEDS_OK;
     CHECK_EQ(seds_core_tuning_no_batch(false), SEDS_CORE_OK);
     CHECK_EQ(g_fake.tuning.payload_compress_threshold, 128); /* not asked */
@@ -149,7 +163,8 @@ static void test_no_port_still_works(void)
     const seds_core_config_t cfg = board_cfg();
     CHECK_EQ(seds_core_init(NULL, &cfg), SEDS_CORE_OK);
     CHECK_EQ(fake_urgent_count(), 4);
-    seds_core_safety_types_t bad = SEDS_CORE_SAFETY_TYPES(0x9999, 0, 0, 0);
+    static const uint32_t ids[] = {0x9999};
+    seds_core_safety_types_t bad = {ids, 1};
     CHECK_EQ(seds_core_declare_safety_types(&bad), SEDS_CORE_ERR_UNKNOWN_TYPE); /* no sink: no crash */
 }
 

@@ -10,14 +10,19 @@
 
 #include "internal.h"
 
+#ifndef SEDS_CORE_TIMESYNC_ROLE
+#define SEDS_CORE_TIMESYNC_ROLE 0
+#endif
 #define TIMESYNC_ROLE_CONSUMER 0U
 #define TIMESYNC_ROLE_SOURCE 1U
 
 static uint64_t s_local_unix_ms;
 static bool s_local_unix_valid;
+#if SEDS_CORE_TIMESYNC_ROLE != 1
 /* Set by seds_core_set_unix_time_ms() only, so a board that never sets a local
  * time (every time consumer) links none of the date code. */
 static SedsResult (*s_apply_local)(SedsRouter *router);
+#endif
 
 static SedsElemKind kind_from_elem_size(size_t elem_size)
 {
@@ -76,10 +81,17 @@ static SedsResult pump_locked(pump_t which, uint32_t timeout_ms)
     }
 }
 
-SedsResult seds_core_dispatch_tx(void) { LOCKED(pump_locked(PUMP_TX, 0U)); }
-SedsResult seds_core_process_rx(void) { LOCKED(pump_locked(PUMP_RX, 0U)); }
-SedsResult seds_core_dispatch_tx_timeout(uint32_t timeout_ms) { LOCKED(pump_locked(PUMP_TX_TIMEOUT, timeout_ms)); }
-SedsResult seds_core_process_rx_timeout(uint32_t timeout_ms) { LOCKED(pump_locked(PUMP_RX_TIMEOUT, timeout_ms)); }
+/* One out-of-line lock frame for the four pumps; each public pump is a tail
+ * call into it. */
+SEDS_CORE_NOINLINE static SedsResult pump(pump_t which, uint32_t timeout_ms)
+{
+    LOCKED(pump_locked(which, timeout_ms));
+}
+
+SedsResult seds_core_dispatch_tx(void) { return pump(PUMP_TX, 0U); }
+SedsResult seds_core_process_rx(void) { return pump(PUMP_RX, 0U); }
+SedsResult seds_core_dispatch_tx_timeout(uint32_t timeout_ms) { return pump(PUMP_TX_TIMEOUT, timeout_ms); }
+SedsResult seds_core_process_rx_timeout(uint32_t timeout_ms) { return pump(PUMP_RX_TIMEOUT, timeout_ms); }
 
 /* ---- time ---- */
 
@@ -125,8 +137,19 @@ bool seds_core_unix_ms_to_utc(uint64_t unix_ms, seds_core_utc_t *out)
     }
 }
 
+/* SEDS_CORE_TIMESYNC_ROLE (CMake SEDS_CORE_TIMESYNC_ROLE): 0 = from the
+ * configuration at run time, 1 = always a consumer, 2 = always a source. A
+ * fixed role lets the compiler drop the other role's code, as the boards'
+ * compile-time TELEMETRY_TIMESYNC_MASTER_PRIO does. */
+#if SEDS_CORE_TIMESYNC_ROLE == 1
+#define timesync_is_source() false
+#elif SEDS_CORE_TIMESYNC_ROLE == 2
+#define timesync_is_source() true
+#else
 static bool timesync_is_source(void) { return seds_core__cfg.timesync.master_priority >= 0; }
+#endif
 
+#if SEDS_CORE_TIMESYNC_ROLE != 1
 static SedsResult apply_local_unix_time_locked(SedsRouter *router)
 {
     seds_core_utc_t t;
@@ -135,6 +158,7 @@ static SedsResult apply_local_unix_time_locked(SedsRouter *router)
     return seds_router_set_local_network_datetime_millis(router, t.year, t.month, t.day, t.hour, t.minute,
                                                          t.second, t.millisecond);
 }
+#endif
 
 SedsResult seds_core_configure_timesync_locked(SedsRouter *router)
 {
@@ -145,8 +169,12 @@ SedsResult seds_core_configure_timesync_locked(SedsRouter *router)
         router, true, source ? TIMESYNC_ROLE_SOURCE : TIMESYNC_ROLE_CONSUMER,
         source ? (uint64_t)ts->master_priority : (uint64_t)ts->consumer_priority, (uint64_t)ts->source_timeout_ms,
         (uint64_t)ts->announce_interval_ms, (uint64_t)ts->request_interval_ms);
+#if SEDS_CORE_TIMESYNC_ROLE == 1
+    return result;
+#else
     if (result != SEDS_OK || s_apply_local == NULL) return result;
     return s_apply_local(router);
+#endif
 }
 
 uint64_t seds_core_unix_ms(void)
@@ -165,7 +193,9 @@ void seds_core_set_unix_time_ms(uint64_t unix_ms)
     if (!seds_core_router_enter()) return;
     s_local_unix_ms = unix_ms;
     s_local_unix_valid = unix_ms != 0U;
+#if SEDS_CORE_TIMESYNC_ROLE != 1 /* a fixed consumer never hands a local time to the router */
     s_apply_local = apply_local_unix_time_locked;
     if (seds_core__router != NULL) (void)apply_local_unix_time_locked(seds_core__router);
+#endif
     (void)seds_core_router_leave();
 }

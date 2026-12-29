@@ -23,12 +23,20 @@ uint32_t seds_core_crc32_sw(uint32_t crc, const uint8_t *data, size_t len);
  * once; it may assume the unit is set up (clock, polynomial). */
 typedef uint32_t (*seds_core_crc32_hw_fn)(uint32_t crc, const uint8_t *data, size_t len);
 
-/* Self-tests hw against the software path (check value, split calls, every
- * alignment up to 12 bytes) and, only if it passes, makes it the hardware
- * path of seds_core_crc32() and installs seds_core_crc32() with
+/* Direct-call build (CMake SEDS_CORE_CRC32_HW_FN=<board function>, which
+ * defines SEDS_CORE_CRC32_HW for crc32.c): the board's function is called by
+ * name, with no pointer, so a board pays what its own board_crc32.c cost.
+ * Then seds_core_crc32_install() ignores its argument (pass NULL).
+ *
+ * Self-tests hw (the check value, then against the software path for every
+ * alignment and length up to 12 bytes from varying seeds) and, only if it
+ * passes, makes it the hardware path of seds_core_crc32() and installs
+ * seds_core_crc32() with
  * seds_set_crc32_fn(). On a failed self-test SEDSnet keeps its software
- * default: returns SEDS_CORE_ERR_ARG (reported). hw NULL: ERR_ARG. Call
- * once from main() before the scheduler starts and before any router. */
+ * default: returns SEDS_CORE_ERR_ARG and seds_core_crc32_state() says 2 (not
+ * a failure report: software is a complete CRC). hw NULL (pointer build):
+ * ERR_ARG, reported. Call it from main() before the scheduler starts and
+ * before any router. */
 seds_core_status_t seds_core_crc32_install(seds_core_crc32_hw_fn hw);
 
 /* SedsCrc32Fn: the hardware path when installed and free, else software.
@@ -37,7 +45,8 @@ seds_core_status_t seds_core_crc32_install(seds_core_crc32_hw_fn hw);
 uint32_t seds_core_crc32(uint32_t crc, const uint8_t *data, size_t len);
 
 /* 0 before install, 1 hardware installed, 2 self-test failed (software). */
-uint8_t seds_core_crc32_state(void);
+extern volatile uint8_t seds_core__crc32_state;
+static inline uint8_t seds_core_crc32_state(void) { return seds_core__crc32_state; }
 
 #ifdef __cplusplus
 }

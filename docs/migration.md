@@ -26,13 +26,13 @@ Common to all seven (AB, DAQ, FC, GW, PB, RF, VB):
 |---|---|---|
 | `(void)seds_dtype_set_scheduling_class(SEDS_DT_ABORT, -1)` and `(SEDS_DT_FLIGHT_COMMAND, -1)` in `telemetry_configure_timesync_locked()` | `seds_core_init()` (or `seds_core_declare_safety_types()`) | **Rylan's yes, per board.** Adds VALVE_COMMAND and ACTUATOR_COMMAND to the urgent table (4 of its 8 slots) and fails loudly instead of ignoring a refusal. Lands with the board's SEDSnet 11.1 bump, in the same commit. |
 | the tuning block in `init_telemetry_router()` (`payload_compress_threshold = SIZE_MAX`, `batch_max_delay_ms = 0`) | `seds_core_tuning_no_batch(true)` (by `seds_core_init()`) | the board keeps its own `reliable_retransmit_ms` / `reliable_max_retries` lines: read-modify-write composes |
-| `board_crc32.c` (software path, try-lock, self-test, install) | CRC32: `seds_core_crc32_install(board_crc32_hw)` | the board keeps the register function and the unit set-up (clock, polynomial); `g_board_crc32_state` becomes `seds_core_crc32_state()` |
+| `board_crc32.c` (software path, try-lock, self-test, install) | CRC32: `SEDS_CORE_CRC32_HW_FN=board_crc32_hw` + `SEDS_CORE_CRC32_HW_HEADER` (the routine static inline, `SEDS_CORE_CRC32_HW_SETUP()` for clock and polynomial), then `seds_core_crc32_install(NULL)` | the board keeps only the register routine and set-up, in the header; `g_board_crc32_state` becomes `seds_core_crc32_state()`. 472 bytes against 496 |
 | `network_stamp.h` / `board_stamp.h` | STAMP: `seds_core_stamp_key()`, `SEDS_CORE_STAMP_OF()` | 48-bit layout, invalid = 0. Identical for FC/PB/RF; see the drift list for AB/DAQ/GW/VB |
 | `board_temperature_math.h` | HEALTH: `seds_core_temperature_convert()`, `seds_core_temperature_pack()` | identical on all seven |
 | the first five words of `board_health_poll()`, the TLSF words | HEALTH: `seds_core_health_begin()`, `seds_core_health_put_tlsf()` | word 6, the board flags and words 13..22 stay in the board |
 | `log_error_impl_locked()`, `log_error_{a,}synchronous()` (+ the misspelled aliases), `print_telemetry_error()` | LOG: `seds_core_log_error[_v]()`, `seds_core_print_error()` | fixes the over-read on six boards (drift 2) |
 | `log_telemetry_{a,}synchronous()`, `log_telemetry_string_asynchronous()`, `dispatch_tx_queue[_timeout]()`, `process_rx_queue[_timeout]()` | ROUTER: `seds_core_log_typed()`, `seds_core_log_string()`, `seds_core_dispatch_tx[_timeout]()`, `seds_core_process_rx[_timeout]()` | the board's `init_telemetry_router()` becomes `cfg.router_init` (it calls `seds_core_set_router()`) |
-| `telemetry_unix_ms()`, `telemetry_set_unix_time_ms()`, `telemetry_unix_ms_to_utc()`, `telemetry_apply_local_unix_time_locked()`, the `seds_router_configure_timesync()` call | ROUTER: `seds_core_unix_ms()`, `seds_core_set_unix_time_ms()`, `seds_core_configure_timesync_locked()` | constants -1 / 100 / 5000 / 2000 / 2000 are `SEDS_CORE_TIMESYNC_DEFAULT`; fixes 29 February (below) |
+| `telemetry_unix_ms()`, `telemetry_set_unix_time_ms()`, `telemetry_unix_ms_to_utc()`, `telemetry_apply_local_unix_time_locked()`, the `seds_router_configure_timesync()` call | ROUTER: `seds_core_unix_ms()`, `seds_core_set_unix_time_ms()`, `seds_core_configure_timesync_locked()` | constants -1 / 100 / 5000 / 2000 / 2000 are `SEDS_CORE_TIMESYNC_DEFAULT`; a consumer builds with `SEDS_CORE_TIMESYNC_ROLE=consumer` (as its compile-time `TELEMETRY_TIMESYNC_MASTER_PRIO`), a source with `source`; fixes 29 February (below) |
 | `telemetry_router_enter()` / `leave()` | the port's `router_lock` / `router_unlock` | the board keeps its ThreadX mutex and its owner tracking (GW/RF) behind the port |
 
 Per board, beyond that:
@@ -136,39 +136,58 @@ Each item is a behaviour change: its own commit, with the board's tests.
    refuses `ms >= 2^48 - 1`, one value early).
 8. **29 February.** `telemetry_unix_ms_to_utc()`, identical on all seven,
    turns 29 February into "March 0" (day 0, not a date), so a time source
-   handing its local time to the router on that day hands it a wrong date. CoreLib's `seds_core_unix_ms_to_utc()` is correct. Only
-   boards that set a local time (time sources) see the difference.
+   handing its local time to the router on that day hands it a wrong date.
+   CoreLib's `seds_core_unix_ms_to_utc()` is correct (tested for 2028-02-29).
+   Only boards that set a local time (time sources) see the difference; a
+   board that stays on its own copy until it moves should take the same fix.
 9. **H7-Prototype declares no urgent types** (above). Its
    `H7_LED/DAC/CAPTURE_COMMAND` (priority 120) would also become batchable
    after 11.1 if batching were on; it is off at build.
 
 ## Sizes
 
-`./build.py size` (arm-none-eabi-gcc 14.3.1, `-Os -mthumb -mcpu=cortex-m4
--mfpu=fpv4-sp-d16 -mfloat-abi=hard -ffunction-sections -fdata-sections`),
-against the same functions cut out of PowerBoard26's `origin/dev` (f9f05a8)
-and built with the same flags. Bytes of .text (data 0 everywhere; bss in
-brackets).
+`./build.py size --board-crc32 <PB>/Core/Src/board_crc32.c` (arm-none-eabi-gcc
+14.3.1, `-Os -mthumb -mcpu=cortex-m4 -mfpu=fpv4-sp-d16 -mfloat-abi=hard
+-ffunction-sections -fdata-sections`, linked with `--gc-sections`, no LTO,
+the cross-build defaults: `SEDS_CORE_FAIL_REPORT=OFF`). Each row is an image
+that links all CoreLib sources and calls every public function of the row's
+modules; the figure is the bytes of CoreLib's own sections kept in it, read
+from the linker map (.rodata counted as flash). So a row is exactly what a
+board using those modules pays, including any core code they pull in. The
+board figures are the same functions cut out of PowerBoard26's `origin/dev`
+(f9f05a8) and built with the same flags. Bytes of flash, bss in brackets,
+.data 0 everywhere.
 
-| module | CoreLib object | CoreLib linked | board code it replaces |
-|---|---|---|---|
-| core + SAFETY | 1447 [129] | 1513 [124]; 1305 with `SEDS_CORE_FAIL_TEXT=OFF` | 60 (two unchecked declarations + the tuning block). The rest is new: the checks, the failure report and record, the port, the router lock and lazy-init plumbing LOG and ROUTER share |
-| STAMP | 0 (inline) | same as the board's inline code | 0 (inline) |
-| HEALTH | 0 (inline) | same as the board's inline code | 0 (inline) |
-| CRC32 | 517 [6] | 559 [16] | `board_crc32.c` 496 [2]; the board keeps 144 (register function + unit set-up), so about +165 in all |
-| LOG | 308 | 392 | 404 (`log_error_impl[_locked]`, both public wrappers, `print_telemetry_error`) |
-| ROUTER | 1074 [13] | 836 for a time consumer, 2093 for a time source (64-bit division helpers included, which the boards link already) | 630 for the same functions on PB, where the compile-time consumer role removes the date code |
-| PERSIST | 632 (+517 CRC32) | 815 with its CRC | nothing identical to replace (new) |
+| row (modules) | CoreLib | board code it replaces |
+|---|---|---|
+| **only SAFETY** (no `seds_core_init`, no port) | 192 [5] | 60 (two unchecked declarations + the tuning block). +132 is the checked loop: every type checked before any is declared, every SEDSnet result checked, the failed type kept |
+| core (`seds_core_init` + port, declares SAFETY, sets the tuning) | 364 [101] | 60. Over SAFETY: 172 for init, port copy, router set/lock |
+| core with `SEDS_CORE_FAIL_REPORT=ON` (host default) | 1291 [121] | the record and the text lines (formatting + texts) |
+| STAMP, HEALTH | 0 (inline) | 0 (the same inline code) |
+| CRC32, pointer install | 364 [9] + board routine 128 = 492 | `board_crc32.c` 496 [2] |
+| CRC32, `SEDS_CORE_CRC32_HW_FN` (direct call) | 348 [5] + board routine 128 = 476 | 496 [2] |
+| CRC32, `_FN` + `SEDS_CORE_CRC32_HW_HEADER` (routine and set-up static inline) | 472 [5], routine included | 496 [2] |
+| LOG (+ core) | 392 over core; 756 [101] with it | 404 (`log_error_impl[_locked]`, both public wrappers, `print_telemetry_error`) |
+| ROUTER, `SEDS_CORE_TIMESYNC_ROLE=consumer` (+ core) | 528 over core; 892 [101] with it | 630 for the same functions on PB (compile-time consumer) |
+| ROUTER, role from the configuration | 608 [13] over core | (no board does this) |
+| ROUTER, `SEDS_CORE_TIMESYNC_ROLE=source`, sets local time | 984 [13] over core (64-bit division helpers included, which the boards link already) | the time source's copy (FC/GW) |
+| PERSIST (+ core) | 748 over core, with its software CRC | nothing identical (new) |
+| **pilot: SAFETY + LOG + STAMP + HEALTH** | 756 [101] | 464 (60 + 404; STAMP and HEALTH inline on both sides) |
 
-"Linked" is what an image that calls every public function of the module
-gains (over core + SAFETY for the other modules). LTO on a board lowers it
-further. The 2026-11-11 release ELFs predate `board_crc32.c`, so the board
-figures above are compiled from current sources rather than read from ELFs.
+The CRC32 self-test keeps the check value and the hardware-against-software
+sweep (every alignment, lengths 0 to 12, a different seed each); the boards'
+separate split-call test and software check value are covered by the seeded
+sweep and are left out. The +20 bytes a gate costs (the unit stays off the
+fast path until a self-test passes, also for a direct caller of
+`seds_core_crc32()`; `board_crc32()` uses it from boot) are inside the
+figures above.
 
-What this means for the FC: STAMP and HEALTH are free; LOG is smaller than
-the code it replaces; CRC32 and ROUTER are larger (function pointers and run
-time configuration where the board had compile-time constants) and stay out
-of the FC until measured in its image. core + SAFETY costs about 1.3 to 1.5 KB
-more than the two unchecked lines it replaces: that is the price of checking
-and reporting the declaration, which Rylan asked for; measure it in the FC
-image before the FC's 11.1 bump.
+What this means for the FC and the pilot board: SAFETY alone costs 132 bytes
+more than the two unchecked lines, which is the check Rylan asked for. CRC32
+(any form), LOG and the consumer ROUTER are at or below the code they
+replace. The 172 bytes of `seds_core_init()` and the port are the cost of
+taking LOG or ROUTER at all, so the pilot set (SAFETY + LOG + STAMP + HEALTH)
+is 292 bytes over the code it replaces: 132 for the SAFETY checks plus 172
+of init and port glue, less LOG's 12-byte saving. A time source pays for the
+leap-day fix and the date code as it does now. LTO on a board lowers every
+figure; measure in the FC image before the FC's 11.1 bump.

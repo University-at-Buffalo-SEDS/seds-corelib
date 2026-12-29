@@ -21,18 +21,29 @@ License: GPLv2 (as SEDSnet, SEDS LaunchCore and SEDS SparkCore).
 
 | module | option | what | replaces on the boards |
 |---|---|---|---|
-| SAFETY | always | `seds_core_declare_safety_types()`, `seds_core_tuning_no_batch()` | the two unchecked `(void)seds_dtype_set_scheduling_class()` lines and the tuning block |
+| SAFETY | always | `seds_core_declare_safety_types()`, `seds_core_tuning_no_batch()`; works without `seds_core_init()` | the two unchecked `(void)seds_dtype_set_scheduling_class()` lines and the tuning block |
 | STAMP | `SEDS_CORE_WITH_STAMP` | 48-bit network stamp key, invalid = 0 (header only) | `network_stamp.h`, `board_stamp.h` |
-| CRC32 | `SEDS_CORE_WITH_CRC32` | SEDSnet frame CRC-32, self-tested hardware path from the port | `board_crc32.c` (all but the register access) |
+| CRC32 | `SEDS_CORE_WITH_CRC32` | SEDSnet frame CRC-32, self-tested hardware path (board function by pointer or by name) | `board_crc32.c` (all but the register access) |
 | LOG | `SEDS_CORE_WITH_LOG` | formatted error strings; the length sent is the length kept | `log_error_*`, `print_telemetry_error` |
 | PERSIST | `SEDS_CORE_WITH_PERSIST` | small record as two copies with sequence and CRC | new (for settings such as underglow, buzzer) |
 | HEALTH | `SEDS_CORE_WITH_HEALTH` | shared BOARD_HEALTH words, die temperature convert/pack (header only) | `board_temperature_math.h`, the first words of `board_health.c` |
 | ROUTER | `SEDS_CORE_WITH_ROUTER` | locked SEDSnet wrappers, queue pumps, time sync setup, local Unix time | the identical wrappers in `telemetry.c` |
 
-All modules are on by default. Two size options: `SEDS_CORE_FAIL_TEXT=OFF`
-leaves the failure texts out (the report still carries the status, type and
-SEDSnet code) and `SEDS_CORE_LOG_USE_BYTES=ON` makes LOG send with
-`seds_router_log_bytes_ex` (as the FC does) instead of `log_string_ex`.
+All modules are on by default. SAFETY, CRC32, STAMP and HEALTH work without
+`seds_core_init()` and then link none of the core; LOG, PERSIST and ROUTER
+use the port and need it.
+
+Size options (CMake; a board may also set them as normal variables before
+`FetchContent_MakeAvailable()`, CMake 3.21 or later):
+
+| option | default | effect |
+|---|---|---|
+| `SEDS_CORE_FAIL_REPORT` | ON on the host, OFF when cross-compiling | ON: failures kept in `seds_core_last_failure()` and written as text lines to `log_sink`. OFF: the returned status is all (and `seds_core_safety_failed_type()`); `seds_core_last_failure()` is not declared |
+| `SEDS_CORE_TIMESYNC_ROLE` | `config` | `consumer` or `source` fixes the role at build time, so the other role's code (the date code, for a consumer) drops out, as the boards' compile-time `TELEMETRY_TIMESYNC_MASTER_PRIO` does; `config` takes it from `cfg.timesync` |
+| `SEDS_CORE_CRC32_HW_FN` | empty | the board's CRC routine by name: called directly, no pointer; `seds_core_crc32_install()` ignores its argument |
+| `SEDS_CORE_CRC32_HW_HEADER` | empty | with `_FN`: a board header that defines the routine (may be `static inline`) and optionally `SEDS_CORE_CRC32_HW_SETUP()` (clock and polynomial), run by `seds_core_crc32_install()` |
+| `SEDS_CORE_LOG_USE_BYTES` | OFF | LOG sends with `seds_router_log_bytes_ex` (as the FC does) instead of `log_string_ex` |
+
 Per-module sizes, compared with the board code each replaces, are in
 [docs/migration.md](docs/migration.md#sizes). Not in v0.1.0: ABORT handling, latches,
 recovery, flight-state cache, watchdog, CAN link and TX queue (the CAN code
@@ -65,19 +76,29 @@ example):
 #include "sedsnet_config.h"          /* the board's SEDS_DT_* IDs */
 #include <seds/corelib.h>
 
+SEDS_CORE_SAFETY_TABLE(k_safety, SEDS_DT_ABORT, SEDS_DT_FLIGHT_COMMAND,
+                       SEDS_DT_VALVE_COMMAND, SEDS_DT_ACTUATOR_COMMAND);
+
 seds_core_port_t port = { .router_lock = lock, .router_unlock = unlock, .log_sink = uart_write };
-seds_core_config_t cfg = SEDS_CORE_CONFIG_FROM_SCHEMA;
+seds_core_config_t cfg = SEDS_CORE_CONFIG_FROM_SCHEMA(k_safety);
 if (seds_core_init(&port, &cfg) != SEDS_CORE_OK) { /* fail loudly: ABORT is not urgent */ }
 /* after seds_router_new(): */
 seds_core_set_router(router);
 ```
 
-`seds_core_init()` declares ABORT, FLIGHT_COMMAND, VALVE_COMMAND and
-ACTUATOR_COMMAND urgent and switches delta batching off. It checks every
-SEDSnet result: an unknown type or a full urgent table is an error, written to
-the port's `log_sink` and kept in `seds_core_last_failure()` for the health
-report. A board without one of those types fills `cfg.safety` itself
-(`SEDS_CORE_SAFETY_TYPES(...)`, 0 for a type it does not have).
+A board that takes only SAFETY needs no port and no init:
+
+```c
+if (seds_core_declare_safety_types(&k_safety) != SEDS_CORE_OK) { /* stop; seds_core_safety_failed_type() */ }
+(void)seds_core_tuning_no_batch(true);
+```
+
+`seds_core_init()` declares the table's types urgent (ABORT first, at most 8;
+a 0 entry is skipped) and switches delta batching off. It checks every type
+before declaring any and checks every SEDSnet result: an unknown type or a
+full urgent table is an error. With `SEDS_CORE_FAIL_REPORT` it is also written
+to the port's `log_sink` and kept in `seds_core_last_failure()` for the health
+report.
 
 ### Why the declaration is mandatory
 
@@ -103,11 +124,11 @@ Every member is optional; a call that needs a missing one returns
 |---|---|
 | `now_ms`, `now_us` | `seds_core_now_ms()` |
 | `router_lock`, `router_unlock` (must allow the owner to re-take it) | LOG, ROUTER |
-| `crit_enter`, `crit_exit` | the failure record |
+| `crit_enter`, `crit_exit` | the failure record (`SEDS_CORE_FAIL_REPORT`) |
 | `retained_read`, `retained_write` | reserved (later latch helpers) |
 | `persist_get`, `persist_set` | PERSIST |
 | `watchdog_refresh` | reserved (later watchdog module) |
-| `log_sink` | failure reports, `seds_core_print_error()` |
+| `log_sink` | failure reports (`SEDS_CORE_FAIL_REPORT`), `seds_core_print_error()` |
 
 ## Building and testing
 
@@ -115,10 +136,15 @@ Every member is optional; a call that needs a missing one returns
 ./build.py test                  # gcc and clang, ASan + UBSan, and the SEDSnet integration test
 ./build.py test --no-integration # without cargo
 ./build.py test --sedsnet-dir ../SEDSnet
-./build.py size                  # per-module sizes for thumbv7em (arm-none-eabi-gcc -Os)
+./build.py size                  # linked sizes per module and combination, thumbv7em (arm-none-eabi-gcc -Os)
+./build.py size --board-crc32 <board>/Core/Src/board_crc32.c   # with a board's file as the CRC baseline
 ```
 
-The unit tests run against a recording fake of SEDSnet and a fake port. The
+The unit tests run against a recording fake of SEDSnet and a fake port, in
+three builds of the library: the defaults, every size option (no failure
+reports, bytes logging, fixed consumer, direct CRC through a header) and a
+fixed time source with the direct CRC by name. The FetchContent consumer test
+sets the options the way a time-consumer board would. The
 integration test builds the real SEDSnet host library (`.deps/`, pinned by
 `SEDS_CORELIB_SEDSNET_GIT_TAG`) and shows that a declared type is never
 completed, never retired by forgetting the peer and never batched, while an

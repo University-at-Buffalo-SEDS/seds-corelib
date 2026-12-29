@@ -6,21 +6,26 @@ First version: the plumbing that is identical (or nearly) on every SEDS
 board, from the 2026-12-29 survey. No ABORT decision logic.
 
 - `seds_core_init()` with one port struct (optional function pointers) and
-  one configuration with defaults; `SEDS_CORE_CONFIG_FROM_SCHEMA` takes the
-  type IDs from the board's generated `sedsnet_config.h`. Single include
-  `<seds/corelib.h>`; C11, static state, no heap.
-- SAFETY: `seds_core_declare_safety_types()` declares ABORT, FLIGHT_COMMAND,
-  VALVE_COMMAND and ACTUATOR_COMMAND (plus extra types) urgent. It checks
-  every type first and every SEDSnet result: an unknown type, a missing
-  ABORT, too many types or a full urgent table is an error, written to the
-  port's log sink and kept in `seds_core_last_failure()`. Required for every
-  board before SEDSnet 11.1 drops its name-based ABORT rules.
+  one configuration with defaults; `SEDS_CORE_CONFIG_FROM_SCHEMA(table)`
+  takes the error type from the board's generated `sedsnet_config.h`. Single
+  include `<seds/corelib.h>`; C11, static state, no heap. Only LOG, PERSIST
+  and ROUTER need it; the other modules link none of the core.
+- SAFETY: `seds_core_declare_safety_types()` declares a constant table of the
+  board's type IDs (`SEDS_CORE_SAFETY_TABLE`, ABORT first, at most 8) urgent,
+  with or without `seds_core_init()`. It checks every type first and every
+  SEDSnet result: an unknown type, a missing ABORT, too many types or a full
+  urgent table is an error (status, `seds_core_safety_failed_type()`, and with
+  `SEDS_CORE_FAIL_REPORT` a line to the port's log sink and
+  `seds_core_last_failure()`). Required for every board before SEDSnet 11.1
+  drops its name-based ABORT rules.
   `seds_core_tuning_no_batch()` switches delta batching (and optionally
   payload compression) off by read-modify-write of the runtime tuning.
 - STAMP: the 48-bit network stamp key, invalid = 0 (header only), and a
   migration helper for ValveBoard26's 47-bit marks.
 - CRC32: SEDSnet's frame CRC-32 with a self-tested hardware path supplied by
-  the board, under a try-lock (software when busy).
+  the board, under a try-lock (software when busy or not installed). The
+  board's routine by pointer, or by name (`SEDS_CORE_CRC32_HW_FN`, optionally
+  `SEDS_CORE_CRC32_HW_HEADER` with a static inline routine and set-up hook).
 - LOG: formatted error strings; the length sent is the length kept (six
   boards sent the untruncated length and read past their buffer).
 - PERSIST: a small record kept as two copies with sequence number and CRC.
@@ -28,11 +33,19 @@ board, from the 2026-12-29 survey. No ABORT decision logic.
   conversion and packing (header only).
 - ROUTER: the locked SEDSnet wrappers, queue pumps, time sync set-up and
   local Unix time. The date conversion handles 29 February (the boards'
-  copy produced "March 0").
+  copy produced "March 0"). `SEDS_CORE_TIMESYNC_ROLE` fixes the role at
+  build time so a consumer links no date code.
+- Size options: `SEDS_CORE_FAIL_REPORT` (OFF by default when
+  cross-compiling), `SEDS_CORE_TIMESYNC_ROLE`, `SEDS_CORE_CRC32_HW_FN`,
+  `SEDS_CORE_CRC32_HW_HEADER`, `SEDS_CORE_LOG_USE_BYTES`; each module costs
+  no more than the board code it replaces except SAFETY's checks (+132
+  bytes) and the init/port glue LOG and ROUTER need (docs/migration.md).
 - Tests: host unit tests against a recording SEDSnet fake with ASan and
   UBSan, gcc and clang; an integration test against the real SEDSnet host
   library (declared types are never completed, never retired by forgetting
   the peer and never batched; undeclared types of the same shape are); a
-  FetchContent consumer test; `./build.py test` and `./build.py size`.
+  FetchContent consumer test with a board's size options; the size-option
+  builds are tested too; `./build.py test` and `./build.py size` (linked
+  sizes per module and combination, read from the linker map).
 - docs/migration.md: what each board replaces, the board-test helper, the
   drift to settle, per-module sizes.
