@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: GPL-2.0-only (see LICENSE)
+# Copy into a board repository as cmake/seds_corelib_fetch.cmake and include it
+# from the board's CMakeLists.txt after SEDSnet is fetched (sedsnet::sedsnet
+# must exist), then link seds::corelib. Pin a release commit (tag in the
+# comment), never a branch. The checkout is cached in .deps/ (add .deps/ to
+# .gitignore) and checked against the pin, so a stale cache is never used.
+#
+#   include(cmake/seds_corelib_fetch.cmake)
+#   target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE seds::corelib)
+#
+# Module options (all ON by default) go before the include, e.g.
+#   set(SEDS_CORE_WITH_PERSIST OFF)
+include(FetchContent)
+if(POLICY CMP0169)
+    cmake_policy(SET CMP0169 OLD)
+endif()
+
+set(SEDS_CORELIB_GIT_COMMIT "<40-character commit of the release>")  # v0.1.0
+set(_seds_corelib_dir "${CMAKE_SOURCE_DIR}/.deps/seds-corelib-${SEDS_CORELIB_GIT_COMMIT}")
+
+if(EXISTS "${_seds_corelib_dir}/.git" AND NOT FETCHCONTENT_SOURCE_DIR_SEDS_CORELIB)
+    execute_process(COMMAND git -C "${_seds_corelib_dir}" rev-parse HEAD
+                    OUTPUT_VARIABLE _seds_corelib_head OUTPUT_STRIP_TRAILING_WHITESPACE
+                    RESULT_VARIABLE _seds_corelib_rc)
+    if(NOT _seds_corelib_rc EQUAL 0 OR NOT _seds_corelib_head STREQUAL SEDS_CORELIB_GIT_COMMIT)
+        message(STATUS "seds-corelib: cached checkout is not ${SEDS_CORELIB_GIT_COMMIT}; fetching again")
+        file(REMOVE_RECURSE "${_seds_corelib_dir}")
+    endif()
+endif()
+
+FetchContent_Declare(
+    seds_corelib
+    GIT_REPOSITORY https://github.com/University-at-Buffalo-SEDS/seds-corelib.git
+    GIT_TAG ${SEDS_CORELIB_GIT_COMMIT}
+    GIT_SHALLOW FALSE
+    SOURCE_DIR "${_seds_corelib_dir}")
+FetchContent_GetProperties(seds_corelib)
+if(NOT seds_corelib_POPULATED)
+    FetchContent_Populate(seds_corelib)
+    add_subdirectory("${seds_corelib_SOURCE_DIR}" "${seds_corelib_BINARY_DIR}")
+endif()
