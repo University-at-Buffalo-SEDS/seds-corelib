@@ -17,11 +17,20 @@
 #define SEDS_CORE_LOG_USE_BYTES 0
 #endif
 
+#ifdef SEDS_CORE_PORT_HEADER
+#ifndef SEDS_CORE_LOG_ERROR_TYPE
+#error "LOG with SEDS_CORE_PORT_HEADER: the header must define SEDS_CORE_LOG_ERROR_TYPE"
+#endif
+#define LOG_TYPE() ((uint32_t)(SEDS_CORE_LOG_ERROR_TYPE))
+#else
+#define LOG_TYPE() (seds_core__cfg.log_error_type)
+#endif
+
 SedsResult seds_core_log_error_locked_v(bool queue, const char *fmt, va_list args)
 {
     char buf[SEDS_CORE_LOG_MAX + 1];
-    if (fmt == NULL || seds_core__cfg.log_error_type == 0U) return SEDS_BAD_ARG;
-    SedsRouter *router = seds_core__ensure_router();
+    if (fmt == NULL || LOG_TYPE() == 0U) return SEDS_BAD_ARG;
+    SedsRouter *router = SEDS_CORE__ROUTER();
     if (router == NULL) return SEDS_ERR;
 
     const int written = vsnprintf(buf, sizeof buf, fmt, args);
@@ -30,19 +39,19 @@ SedsResult seds_core_log_error_locked_v(bool queue, const char *fmt, va_list arg
                        : (size_t)written < sizeof buf - 1U ? (size_t)written
                                                            : sizeof buf - 1U;
 #if SEDS_CORE_LOG_USE_BYTES
-    return seds_router_log_bytes_ex(router, (SedsDataType)seds_core__cfg.log_error_type,
+    return seds_router_log_bytes_ex(router, (SedsDataType)LOG_TYPE(),
                                     (const uint8_t *)buf, len, NULL, queue ? 1 : 0);
 #else
-    return seds_router_log_string_ex(router, (SedsDataType)seds_core__cfg.log_error_type, buf, len, NULL,
+    return seds_router_log_string_ex(router, (SedsDataType)LOG_TYPE(), buf, len, NULL,
                                      queue ? 1 : 0);
 #endif
 }
 
 SedsResult seds_core_log_error_v(bool queue, const char *fmt, va_list args)
 {
-    if (!seds_core_router_enter()) return SEDS_BAD_ARG;
+    if (!SEDS_CORE__ENTER()) return SEDS_BAD_ARG;
     SedsResult result = seds_core_log_error_locked_v(queue, fmt, args);
-    if (!seds_core_router_leave() && result == SEDS_OK) return SEDS_ERR;
+    if (!SEDS_CORE__LEAVE() && result == SEDS_OK) return SEDS_ERR;
     return result;
 }
 
@@ -68,6 +77,6 @@ SedsResult seds_core_print_error(int32_t code)
     while (n < 7U + 95U && line[n] != '\0') ++n;
     line[n++] = '\r';
     line[n++] = '\n';
-    seds_core__sink(line, n);
+    SEDS_CORE__SINK(line, n);
     return res == 0 ? SEDS_OK : (SedsResult)res;
 }

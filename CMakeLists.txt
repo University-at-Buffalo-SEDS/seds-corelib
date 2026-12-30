@@ -42,6 +42,8 @@ set(SEDS_CORE_TIMESYNC_ROLE "config" CACHE STRING
 set_property(CACHE SEDS_CORE_TIMESYNC_ROLE PROPERTY STRINGS config consumer source)
 set(SEDS_CORE_CRC32_HW_FN "" CACHE STRING
     "CRC32: the board's hardware CRC function, called by name (no function pointer). Empty: pass it to seds_core_crc32_install()")
+set(SEDS_CORE_PORT_HEADER "" CACHE FILEPATH
+    "LOG and ROUTER: a board header that binds the router, lock, text sink and log type at build time (no init or port code linked for them)")
 set(SEDS_CORE_CRC32_HW_HEADER "" CACHE FILEPATH
     "CRC32 direct call: a board header that defines the function (may be static inline) and optionally SEDS_CORE_CRC32_HW_SETUP()")
 
@@ -108,6 +110,9 @@ elseif(NOT SEDS_CORE_TIMESYNC_ROLE STREQUAL "config")
 endif()
 if(NOT SEDS_CORE_CRC32_HW_FN STREQUAL "")
     target_compile_definitions(seds_corelib PRIVATE SEDS_CORE_CRC32_HW=${SEDS_CORE_CRC32_HW_FN})
+endif()
+if(NOT SEDS_CORE_PORT_HEADER STREQUAL "")
+    target_compile_definitions(seds_corelib PRIVATE "SEDS_CORE_PORT_HEADER=\"${SEDS_CORE_PORT_HEADER}\"")
 endif()
 if(NOT SEDS_CORE_CRC32_HW_HEADER STREQUAL "")
     if(SEDS_CORE_CRC32_HW_FN STREQUAL "")

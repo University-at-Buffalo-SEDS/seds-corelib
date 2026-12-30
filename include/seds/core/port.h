@@ -163,7 +163,8 @@ typedef struct {
  * port NULL = no port functions. cfg NULL = SEDS_CORE_ERR_ARG (a board always
  * names at least its ABORT type). May be called again.
  *
- * Only LOG, PERSIST and ROUTER need it (they use the port). SAFETY, CRC32,
+ * Only LOG, PERSIST and ROUTER need it (they use the port), and LOG and
+ * ROUTER not when built with SEDS_CORE_PORT_HEADER. SAFETY, CRC32,
  * STAMP and HEALTH work without it and then link none of the core. */
 seds_core_status_t seds_core_init(const seds_core_port_t *port, const seds_core_config_t *cfg);
 

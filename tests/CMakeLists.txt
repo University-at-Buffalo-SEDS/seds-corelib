@@ -88,6 +88,30 @@ foreach(_t IN LISTS _seds_core_src_tests)
     add_test(NAME unit_${_t}_source_build COMMAND test_${_t}_src)
 endforeach()
 
+# A fourth build: LOG and ROUTER bound at build time (SEDS_CORE_PORT_HEADER),
+# as the pilot board uses them, no failure reports, a fixed consumer.
+add_library(seds_corelib_unit_bound STATIC ${SEDS_CORELIB_SOURCES} stub/sedsnet_fake.c unit/fake_port.c
+                                           unit/fake_port_bound.c)
+set_target_properties(seds_corelib_unit_bound PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+target_include_directories(seds_corelib_unit_bound PUBLIC "${PROJECT_SOURCE_DIR}/include" stub unit)
+target_compile_definitions(seds_corelib_unit_bound PUBLIC ${SEDS_CORELIB_DEFINITIONS} SEDS_CORE_FAIL_REPORT=0
+                           SEDS_CORE_TIMESYNC_ROLE=1
+                           "SEDS_CORE_PORT_HEADER=\"${CMAKE_CURRENT_SOURCE_DIR}/unit/fake_port_bound.h\"")
+target_compile_options(seds_corelib_unit_bound PUBLIC ${_seds_core_warn} ${_seds_core_san})
+target_link_options(seds_corelib_unit_bound PUBLIC ${_seds_core_san})
+set(_seds_core_bound_tests safety_standalone)
+if(SEDS_CORE_WITH_LOG)
+    list(APPEND _seds_core_bound_tests log)
+endif()
+if(SEDS_CORE_WITH_ROUTER)
+    list(APPEND _seds_core_bound_tests router)
+endif()
+foreach(_t IN LISTS _seds_core_bound_tests)
+    add_executable(test_${_t}_bound unit/test_${_t}.c)
+    target_link_libraries(test_${_t}_bound PRIVATE seds_corelib_unit_bound)
+    add_test(NAME unit_${_t}_bound_port COMMAND test_${_t}_bound)
+endforeach()
+
 # The example board file compiles and runs against the fake.
 add_executable(example_minimal_board "${PROJECT_SOURCE_DIR}/examples/minimal_board/board_corelib.c"
                                      "${PROJECT_SOURCE_DIR}/examples/minimal_board/example_main.c")

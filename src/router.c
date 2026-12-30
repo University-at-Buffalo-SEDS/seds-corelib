@@ -13,6 +13,13 @@
 #ifndef SEDS_CORE_TIMESYNC_ROLE
 #define SEDS_CORE_TIMESYNC_ROLE 0
 #endif
+#ifdef SEDS_CORE_PORT_HEADER
+static const seds_core_timesync_cfg_t k_timesync = SEDS_CORE_PORT_TIMESYNC;
+#define TIMESYNC() (&k_timesync)
+#else
+#define TIMESYNC() (&seds_core__cfg.timesync)
+#endif
+
 #define TIMESYNC_ROLE_CONSUMER 0U
 #define TIMESYNC_ROLE_SOURCE 1U
 
@@ -32,9 +39,9 @@ static SedsElemKind kind_from_elem_size(size_t elem_size)
 /* The lock-enter / call / lock-leave frame every wrapper shares. */
 #define LOCKED(call_)                                                   \
     do {                                                                \
-        if (!seds_core_router_enter()) return SEDS_BAD_ARG;            \
+        if (!SEDS_CORE__ENTER()) return SEDS_BAD_ARG;                  \
         SedsResult result_ = (call_);                                  \
-        if (!seds_core_router_leave() && result_ == SEDS_OK) return SEDS_ERR; \
+        if (!SEDS_CORE__LEAVE() && result_ == SEDS_OK) return SEDS_ERR; \
         return result_;                                                 \
     } while (0)
 
@@ -42,7 +49,7 @@ static SedsResult log_typed_locked(SedsDataType type, const void *data, size_t c
                                    bool queue)
 {
     if (data == NULL || count == 0U || elem_size == 0U) return SEDS_BAD_ARG;
-    SedsRouter *router = seds_core__ensure_router();
+    SedsRouter *router = SEDS_CORE__ROUTER();
     if (router == NULL) return SEDS_ERR;
     /* The legacy pair the boards already link (no second symbol on a board). */
     return queue ? seds_router_log_queue_typed(router, type, data, count, elem_size, kind_from_elem_size(elem_size))
@@ -57,7 +64,7 @@ SedsResult seds_core_log_typed(SedsDataType type, const void *data, size_t count
 static SedsResult log_string_locked(SedsDataType type, const char *str, bool queue)
 {
     if (str == NULL) return SEDS_BAD_ARG;
-    SedsRouter *router = seds_core__ensure_router();
+    SedsRouter *router = SEDS_CORE__ROUTER();
     if (router == NULL) return SEDS_ERR;
     return seds_router_log_string_ex(router, type, str, strlen(str), NULL, queue ? 1 : 0);
 }
@@ -71,7 +78,7 @@ typedef enum { PUMP_TX, PUMP_RX, PUMP_TX_TIMEOUT, PUMP_RX_TIMEOUT } pump_t;
 
 static SedsResult pump_locked(pump_t which, uint32_t timeout_ms)
 {
-    SedsRouter *router = seds_core__ensure_router();
+    SedsRouter *router = SEDS_CORE__ROUTER();
     if (router == NULL) return SEDS_ERR;
     switch (which) {
     case PUMP_TX: return seds_router_process_tx_queue(router);
@@ -146,7 +153,7 @@ bool seds_core_unix_ms_to_utc(uint64_t unix_ms, seds_core_utc_t *out)
 #elif SEDS_CORE_TIMESYNC_ROLE == 2
 #define timesync_is_source() true
 #else
-static bool timesync_is_source(void) { return seds_core__cfg.timesync.master_priority >= 0; }
+static bool timesync_is_source(void) { return TIMESYNC()->master_priority >= 0; }
 #endif
 
 #if SEDS_CORE_TIMESYNC_ROLE != 1
@@ -163,7 +170,7 @@ static SedsResult apply_local_unix_time_locked(SedsRouter *router)
 SedsResult seds_core_configure_timesync_locked(SedsRouter *router)
 {
     if (router == NULL) return SEDS_BAD_ARG;
-    const seds_core_timesync_cfg_t *ts = &seds_core__cfg.timesync;
+    const seds_core_timesync_cfg_t *ts = TIMESYNC();
     const bool source = timesync_is_source();
     const SedsResult result = seds_router_configure_timesync(
         router, true, source ? TIMESYNC_ROLE_SOURCE : TIMESYNC_ROLE_CONSUMER,
@@ -179,23 +186,25 @@ SedsResult seds_core_configure_timesync_locked(SedsRouter *router)
 
 uint64_t seds_core_unix_ms(void)
 {
-    if (!seds_core_router_enter()) return 0U;
+    if (!SEDS_CORE__ENTER()) return 0U;
     uint64_t unix_ms = 0U;
-    if (seds_core__router == NULL || seds_router_get_network_time_ms(seds_core__router, &unix_ms) != SEDS_OK) {
+    SedsRouter *router = SEDS_CORE__ROUTER_IF_MADE();
+    if (router == NULL || seds_router_get_network_time_ms(router, &unix_ms) != SEDS_OK) {
         unix_ms = (timesync_is_source() && s_local_unix_valid) ? s_local_unix_ms : 0U;
     }
-    if (!seds_core_router_leave()) return 0U;
+    if (!SEDS_CORE__LEAVE()) return 0U;
     return unix_ms;
 }
 
 void seds_core_set_unix_time_ms(uint64_t unix_ms)
 {
-    if (!seds_core_router_enter()) return;
+    if (!SEDS_CORE__ENTER()) return;
     s_local_unix_ms = unix_ms;
     s_local_unix_valid = unix_ms != 0U;
 #if SEDS_CORE_TIMESYNC_ROLE != 1 /* a fixed consumer never hands a local time to the router */
     s_apply_local = apply_local_unix_time_locked;
-    if (seds_core__router != NULL) (void)apply_local_unix_time_locked(seds_core__router);
+    SedsRouter *router = SEDS_CORE__ROUTER_IF_MADE();
+    if (router != NULL) (void)apply_local_unix_time_locked(router);
 #endif
-    (void)seds_core_router_leave();
+    (void)SEDS_CORE__LEAVE();
 }

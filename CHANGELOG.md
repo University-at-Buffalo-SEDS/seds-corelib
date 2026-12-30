@@ -36,10 +36,12 @@ board, from the 2026-12-29 survey. No ABORT decision logic.
   copy produced "March 0"). `SEDS_CORE_TIMESYNC_ROLE` fixes the role at
   build time so a consumer links no date code.
 - Size options: `SEDS_CORE_FAIL_REPORT` (OFF by default when
-  cross-compiling), `SEDS_CORE_TIMESYNC_ROLE`, `SEDS_CORE_CRC32_HW_FN`,
-  `SEDS_CORE_CRC32_HW_HEADER`, `SEDS_CORE_LOG_USE_BYTES`; each module costs
-  no more than the board code it replaces except SAFETY's checks (+132
-  bytes) and the init/port glue LOG and ROUTER need (docs/migration.md).
+  cross-compiling), `SEDS_CORE_TIMESYNC_ROLE`, `SEDS_CORE_PORT_HEADER` (LOG
+  and ROUTER bound to the board's router, lock and UART at build time, no
+  init or port code), `SEDS_CORE_CRC32_HW_FN`, `SEDS_CORE_CRC32_HW_HEADER`,
+  `SEDS_CORE_LOG_USE_BYTES`. Each module costs no more than the board code it
+  replaces except SAFETY's checks (+132 bytes); the pilot set SAFETY + LOG +
+  STAMP + HEALTH is 482 bytes against 464 (docs/migration.md).
 - Tests: host unit tests against a recording SEDSnet fake with ASan and
   UBSan, gcc and clang; an integration test against the real SEDSnet host
   library (declared types are never completed, never retired by forgetting

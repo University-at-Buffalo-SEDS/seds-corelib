@@ -1,6 +1,6 @@
 # A board-like consumer: FetchContent as in the README, PERSIST off, the size
 # options a time-consumer board uses (fixed role, direct-call CRC32 through
-# a board header, no failure reports), SEDSnet as a target made before
+# a board header, LOG and ROUTER bound at build time, no failure reports), SEDSnet as a target made before
 # corelib. SPDX-License-Identifier: GPL-2.0-only
 cmake_minimum_required(VERSION 3.20)
 project(corelib_consumer C)
@@ -20,6 +20,7 @@ set(SEDS_CORE_FAIL_REPORT OFF)
 set(SEDS_CORE_TIMESYNC_ROLE consumer)
 set(SEDS_CORE_CRC32_HW_FN board_crc32_hw)
 set(SEDS_CORE_CRC32_HW_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/board_crc32.h")
+set(SEDS_CORE_PORT_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/board_port.h")
 FetchContent_MakeAvailable(seds_corelib)
 
 if(TARGET test_safety)

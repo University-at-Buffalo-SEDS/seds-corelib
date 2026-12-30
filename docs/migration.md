@@ -30,14 +30,17 @@ Common to all seven (AB, DAQ, FC, GW, PB, RF, VB):
 | `network_stamp.h` / `board_stamp.h` | STAMP: `seds_core_stamp_key()`, `SEDS_CORE_STAMP_OF()` | 48-bit layout, invalid = 0. Identical for FC/PB/RF; see the drift list for AB/DAQ/GW/VB |
 | `board_temperature_math.h` | HEALTH: `seds_core_temperature_convert()`, `seds_core_temperature_pack()` | identical on all seven |
 | the first five words of `board_health_poll()`, the TLSF words | HEALTH: `seds_core_health_begin()`, `seds_core_health_put_tlsf()` | word 6, the board flags and words 13..22 stay in the board |
-| `log_error_impl_locked()`, `log_error_{a,}synchronous()` (+ the misspelled aliases), `print_telemetry_error()` | LOG: `seds_core_log_error[_v]()`, `seds_core_print_error()` | fixes the over-read on six boards (drift 2) |
+| `log_error_impl_locked()`, `log_error_{a,}synchronous()` (+ the misspelled aliases), `print_telemetry_error()` | LOG: `seds_core_log_error[_v]()`, `seds_core_print_error()`, built with `SEDS_CORE_PORT_HEADER` (a board header binding its router getter, `telemetry_router_enter/leave`, its UART write and `SEDS_DT_TELEMETRY_ERROR`) | fixes the over-read on six boards (drift 2); no `seds_core_init()` needed |
 | `log_telemetry_{a,}synchronous()`, `log_telemetry_string_asynchronous()`, `dispatch_tx_queue[_timeout]()`, `process_rx_queue[_timeout]()` | ROUTER: `seds_core_log_typed()`, `seds_core_log_string()`, `seds_core_dispatch_tx[_timeout]()`, `seds_core_process_rx[_timeout]()` | the board's `init_telemetry_router()` becomes `cfg.router_init` (it calls `seds_core_set_router()`) |
 | `telemetry_unix_ms()`, `telemetry_set_unix_time_ms()`, `telemetry_unix_ms_to_utc()`, `telemetry_apply_local_unix_time_locked()`, the `seds_router_configure_timesync()` call | ROUTER: `seds_core_unix_ms()`, `seds_core_set_unix_time_ms()`, `seds_core_configure_timesync_locked()` | constants -1 / 100 / 5000 / 2000 / 2000 are `SEDS_CORE_TIMESYNC_DEFAULT`; a consumer builds with `SEDS_CORE_TIMESYNC_ROLE=consumer` (as its compile-time `TELEMETRY_TIMESYNC_MASTER_PRIO`), a source with `source`; fixes 29 February (below) |
 | `telemetry_router_enter()` / `leave()` | the port's `router_lock` / `router_unlock` | the board keeps its ThreadX mutex and its owner tracking (GW/RF) behind the port |
 
 Per board, beyond that:
 
-- **PowerBoard26** (pilot, as proposed): everything in the table. Small
+- **PowerBoard26** (pilot, as proposed): everything in the table, first the
+  pilot set SAFETY + LOG + STAMP + HEALTH with `SEDS_CORE_PORT_HEADER` (a
+  header binding its router getter, `telemetry_router_enter/leave`, its UART
+  write and `SEDS_DT_TELEMETRY_ERROR`) and no `seds_core_init()`. Small
   settings (underglow) may move to PERSIST later; its current
   `persistent_store` records are not replaced in v0.1.0.
 - **gateway-board26, DAQ-Board, RFBoard26**: the table. RF has the time-step
@@ -172,7 +175,10 @@ board figures are the same functions cut out of PowerBoard26's `origin/dev`
 | ROUTER, role from the configuration | 608 [13] over core | (no board does this) |
 | ROUTER, `SEDS_CORE_TIMESYNC_ROLE=source`, sets local time | 984 [13] over core (64-bit division helpers included, which the boards link already) | the time source's copy (FC/GW) |
 | PERSIST (+ core) | 748 over core, with its software CRC | nothing identical (new) |
-| **pilot: SAFETY + LOG + STAMP + HEALTH** | 756 [101] | 464 (60 + 404; STAMP and HEALTH inline on both sides) |
+| LOG, `SEDS_CORE_PORT_HEADER` (no init) | 290 | 404 |
+| ROUTER consumer, `SEDS_CORE_PORT_HEADER` (no init) | 480 | 630 |
+| pilot with the port at run time (`seds_core_init`) | 756 [101] | 464 |
+| **pilot: SAFETY + LOG + STAMP + HEALTH, LOG bound with `SEDS_CORE_PORT_HEADER`** | 482 [5] | 464 (60 + 404; STAMP and HEALTH inline on both sides). Target 464 + 132 = 596 |
 
 The CRC32 self-test keeps the check value and the hardware-against-software
 sweep (every alignment, lengths 0 to 12, a different seed each); the boards'
@@ -185,9 +191,11 @@ figures above.
 What this means for the FC and the pilot board: SAFETY alone costs 132 bytes
 more than the two unchecked lines, which is the check Rylan asked for. CRC32
 (any form), LOG and the consumer ROUTER are at or below the code they
-replace. The 172 bytes of `seds_core_init()` and the port are the cost of
-taking LOG or ROUTER at all, so the pilot set (SAFETY + LOG + STAMP + HEALTH)
-is 292 bytes over the code it replaces: 132 for the SAFETY checks plus 172
-of init and port glue, less LOG's 12-byte saving. A time source pays for the
-leap-day fix and the date code as it does now. LTO on a board lowers every
-figure; measure in the FC image before the FC's 11.1 bump.
+replace. With the port bound at build time (`SEDS_CORE_PORT_HEADER`) no init
+or port code is linked, so the pilot set (SAFETY + LOG + STAMP + HEALTH) is
+482 bytes against the 464 it replaces: +132 for the SAFETY checks, -114 for
+LOG. The board keeps its router getter, mutex wrappers and UART write, which
+it has today. `seds_core_init()` and the run-time port (172 bytes) remain for
+PERSIST and for boards that prefer them. A time source pays for the leap-day
+fix and the date code as it does now. LTO on a board lowers every figure;
+measure in the FC image before the FC's 11.1 bump.

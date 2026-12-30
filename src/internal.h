@@ -55,4 +55,57 @@ void seds_core__sink(const char *text, size_t len);
  * NULL when there is none. */
 SedsRouter *seds_core__ensure_router(void);
 
+/* ---- how LOG and ROUTER reach the board ----
+ * Default: through the port and configuration given to seds_core_init().
+ * With SEDS_CORE_PORT_HEADER (CMake option of the same name) the board's
+ * header binds them at build time and no init or port code is linked for
+ * LOG and ROUTER. The header defines (each a function call or expression):
+ *   SEDS_CORE_PORT_ROUTER()          required: the router, made when needed
+ *                                    (the board's lazy init; lock held);
+ *                                    NULL when it cannot be made
+ *   SEDS_CORE_PORT_ROUTER_IF_MADE()  the router or NULL, never makes one
+ *                                    (default: SEDS_CORE_PORT_ROUTER())
+ *   SEDS_CORE_PORT_LOCK()            take the router lock, true on success
+ *   SEDS_CORE_PORT_UNLOCK()          release it, true on success
+ *                                    (defaults: no lock, true)
+ *   SEDS_CORE_PORT_SINK(text, len)   text out, for seds_core_print_error()
+ *                                    (default: dropped)
+ *   SEDS_CORE_LOG_ERROR_TYPE         LOG: the error string type
+ *                                    (SEDS_DT_TELEMETRY_ERROR)
+ *   SEDS_CORE_PORT_TIMESYNC          ROUTER: a seds_core_timesync_cfg_t
+ *                                    initializer (default
+ *                                    SEDS_CORE_TIMESYNC_DEFAULT) */
+#ifdef SEDS_CORE_PORT_HEADER
+#include SEDS_CORE_PORT_HEADER
+#ifndef SEDS_CORE_PORT_ROUTER
+#error "SEDS_CORE_PORT_HEADER must define SEDS_CORE_PORT_ROUTER()"
+#endif
+#ifndef SEDS_CORE_PORT_ROUTER_IF_MADE
+#define SEDS_CORE_PORT_ROUTER_IF_MADE() SEDS_CORE_PORT_ROUTER()
+#endif
+#ifndef SEDS_CORE_PORT_LOCK
+#define SEDS_CORE_PORT_LOCK() true
+#endif
+#ifndef SEDS_CORE_PORT_UNLOCK
+#define SEDS_CORE_PORT_UNLOCK() true
+#endif
+#ifndef SEDS_CORE_PORT_SINK
+#define SEDS_CORE_PORT_SINK(text_, len_) ((void)(text_), (void)(len_))
+#endif
+#ifndef SEDS_CORE_PORT_TIMESYNC
+#define SEDS_CORE_PORT_TIMESYNC SEDS_CORE_TIMESYNC_DEFAULT
+#endif
+#define SEDS_CORE__ENTER() (SEDS_CORE_PORT_LOCK())
+#define SEDS_CORE__LEAVE() (SEDS_CORE_PORT_UNLOCK())
+#define SEDS_CORE__ROUTER() (SEDS_CORE_PORT_ROUTER())
+#define SEDS_CORE__ROUTER_IF_MADE() (SEDS_CORE_PORT_ROUTER_IF_MADE())
+#define SEDS_CORE__SINK(text_, len_) SEDS_CORE_PORT_SINK((text_), (len_))
+#else
+#define SEDS_CORE__ENTER() seds_core_router_enter()
+#define SEDS_CORE__LEAVE() seds_core_router_leave()
+#define SEDS_CORE__ROUTER() seds_core__ensure_router()
+#define SEDS_CORE__ROUTER_IF_MADE() (seds_core__router)
+#define SEDS_CORE__SINK(text_, len_) seds_core__sink((text_), (len_))
+#endif
+
 #endif /* SEDS_CORE_INTERNAL_H */

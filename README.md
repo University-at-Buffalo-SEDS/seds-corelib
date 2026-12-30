@@ -30,8 +30,10 @@ License: GPLv2 (as SEDSnet, SEDS LaunchCore and SEDS SparkCore).
 | ROUTER | `SEDS_CORE_WITH_ROUTER` | locked SEDSnet wrappers, queue pumps, time sync setup, local Unix time | the identical wrappers in `telemetry.c` |
 
 All modules are on by default. SAFETY, CRC32, STAMP and HEALTH work without
-`seds_core_init()` and then link none of the core; LOG, PERSIST and ROUTER
-use the port and need it.
+`seds_core_init()` and then link none of the core. LOG and ROUTER use the port
+given to `seds_core_init()`, or, with `SEDS_CORE_PORT_HEADER`, the board's
+router, lock and UART bound at build time with no init or port code linked.
+PERSIST always uses the port.
 
 Size options (CMake; a board may also set them as normal variables before
 `FetchContent_MakeAvailable()`, CMake 3.21 or later):
@@ -41,6 +43,7 @@ Size options (CMake; a board may also set them as normal variables before
 | `SEDS_CORE_FAIL_REPORT` | ON on the host, OFF when cross-compiling | ON: failures kept in `seds_core_last_failure()` and written as text lines to `log_sink`. OFF: the returned status is all (and `seds_core_safety_failed_type()`); `seds_core_last_failure()` is not declared |
 | `SEDS_CORE_TIMESYNC_ROLE` | `config` | `consumer` or `source` fixes the role at build time, so the other role's code (the date code, for a consumer) drops out, as the boards' compile-time `TELEMETRY_TIMESYNC_MASTER_PRIO` does; `config` takes it from `cfg.timesync` |
 | `SEDS_CORE_CRC32_HW_FN` | empty | the board's CRC routine by name: called directly, no pointer; `seds_core_crc32_install()` ignores its argument |
+| `SEDS_CORE_PORT_HEADER` | empty | a board header that binds LOG and ROUTER to the board at build time: `SEDS_CORE_PORT_ROUTER()` (required; the board's lazy router getter, lock held), `SEDS_CORE_PORT_ROUTER_IF_MADE()`, `SEDS_CORE_PORT_LOCK()` / `SEDS_CORE_PORT_UNLOCK()`, `SEDS_CORE_PORT_SINK(text, len)`, `SEDS_CORE_LOG_ERROR_TYPE`, `SEDS_CORE_PORT_TIMESYNC` (see `src/internal.h`). Then `seds_core_init()` is not needed for them |
 | `SEDS_CORE_CRC32_HW_HEADER` | empty | with `_FN`: a board header that defines the routine (may be `static inline`) and optionally `SEDS_CORE_CRC32_HW_SETUP()` (clock and polynomial), run by `seds_core_crc32_install()` |
 | `SEDS_CORE_LOG_USE_BYTES` | OFF | LOG sends with `seds_router_log_bytes_ex` (as the FC does) instead of `log_string_ex` |
 
@@ -86,7 +89,9 @@ if (seds_core_init(&port, &cfg) != SEDS_CORE_OK) { /* fail loudly: ABORT is not 
 seds_core_set_router(router);
 ```
 
-A board that takes only SAFETY needs no port and no init:
+A board that binds LOG at build time (`SEDS_CORE_PORT_HEADER`, the pilot
+set SAFETY + LOG + STAMP + HEALTH) or takes only SAFETY needs no port and no
+init:
 
 ```c
 if (seds_core_declare_safety_types(&k_safety) != SEDS_CORE_OK) { /* stop; seds_core_safety_failed_type() */ }
@@ -141,10 +146,12 @@ Every member is optional; a call that needs a missing one returns
 ```
 
 The unit tests run against a recording fake of SEDSnet and a fake port, in
-three builds of the library: the defaults, every size option (no failure
-reports, bytes logging, fixed consumer, direct CRC through a header) and a
-fixed time source with the direct CRC by name. The FetchContent consumer test
-sets the options the way a time-consumer board would. The
+four builds of the library: the defaults, every size option (no failure
+reports, bytes logging, fixed consumer, direct CRC through a header), a
+fixed time source with the direct CRC by name, and LOG and ROUTER bound at
+build time through a port header. The FetchContent consumer test sets the
+options the way a time-consumer board would (port header included, no
+init). The
 integration test builds the real SEDSnet host library (`.deps/`, pinned by
 `SEDS_CORELIB_SEDSNET_GIT_TAG`) and shows that a declared type is never
 completed, never retired by forgetting the peer and never batched, while an

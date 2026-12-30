@@ -126,6 +126,13 @@ seds_core_status_t seds_core_init(const seds_core_port_t *port, const seds_core_
 }
 
 void seds_core_set_router(SedsRouter *router) { seds_core__router = router; }
+
+#ifdef SEDS_CORE_PORT_HEADER
+/* Bound at build time: the board's router and lock. */
+SedsRouter *seds_core_router(void) { return SEDS_CORE__ROUTER_IF_MADE(); }
+bool seds_core_router_enter(void) { return SEDS_CORE__ENTER(); }
+bool seds_core_router_leave(void) { return SEDS_CORE__LEAVE(); }
+#else
 SedsRouter *seds_core_router(void) { return seds_core__router; }
 
 bool seds_core_router_enter(void)
@@ -137,6 +144,7 @@ bool seds_core_router_leave(void)
 {
     return seds_core__port.router_unlock == NULL || seds_core__port.router_unlock(seds_core__port.ctx);
 }
+#endif
 
 uint64_t seds_core_now_ms(void)
 {

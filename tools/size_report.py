@@ -105,6 +105,11 @@ ROWS = [
     ("router-src", ["core", "router-source"], ["SEDS_CORE_TIMESYNC_ROLE=2"], True,
      "SEDS_CORE_TIMESYNC_ROLE=source, sets local time"),
     ("pilot", ["core", "safety", "log", "stamp", "health"], [], False, "SAFETY+LOG+STAMP+HEALTH (with init)"),
+    ("log-bound", ["log"], ["SEDS_CORE_PORT_HEADER=\"board_port.h\""], False, "LOG, SEDS_CORE_PORT_HEADER, no init"),
+    ("router-bound", ["router"], ["SEDS_CORE_PORT_HEADER=\"board_port.h\"", "SEDS_CORE_TIMESYNC_ROLE=1"], False,
+     "ROUTER consumer, SEDS_CORE_PORT_HEADER, no init"),
+    ("pilot-bound", ["safety", "log", "stamp", "health"], ["SEDS_CORE_PORT_HEADER=\"board_port.h\""], False,
+     "SAFETY+LOG+STAMP+HEALTH, LOG bound at build time, no init"),
 ]
 
 # The board's own CRC register routine (what a board keeps with corelib's CRC32;
@@ -140,6 +145,33 @@ BOARD_CRC_HEADER = (BOARD_CRC.replace("uint32_t board_crc32_hw(uint32_t crc, con
                     .replace("uint32_t board_crc32_hw(", "static inline uint32_t board_crc32_hw_inline(")
                     .replace("void board_crc32_init(void) {", "static inline void board_crc32_setup(void) {")
                     + "#define SEDS_CORE_CRC32_HW_SETUP() board_crc32_setup()\n")
+
+# A board's build-time port (SEDS_CORE_PORT_HEADER): its existing router
+# getter, mutex wrappers and UART write, which it keeps either way.
+BOARD_PORT_H = """
+#include <stdbool.h>
+#include <stddef.h>
+#include "sedsnet.h"
+SedsRouter *board_router_get_locked(void);
+extern SedsRouter *g_board_router;
+bool board_router_lock(void);
+bool board_router_unlock(void);
+void board_uart_write(const char *text, size_t len);
+#define SEDS_CORE_PORT_ROUTER() board_router_get_locked()
+#define SEDS_CORE_PORT_ROUTER_IF_MADE() (g_board_router)
+#define SEDS_CORE_PORT_LOCK() board_router_lock()
+#define SEDS_CORE_PORT_UNLOCK() board_router_unlock()
+#define SEDS_CORE_PORT_SINK(text_, len_) board_uart_write((text_), (len_))
+#define SEDS_CORE_LOG_ERROR_TYPE 7U
+"""
+BOARD_PORT_C = """
+#include "board_port.h"
+SedsRouter *g_board_router;
+SedsRouter *board_router_get_locked(void) { return g_board_router; }
+bool board_router_lock(void) { return true; }
+bool board_router_unlock(void) { return true; }
+void board_uart_write(const char *text, size_t len) { (void)text; (void)len; }
+"""
 
 # A fake main.h so a board's own board_crc32.c builds for --board-crc32.
 BOARD_MAIN_H = """
@@ -258,6 +290,8 @@ def main(argv: list[str] | None = None) -> int:
         (tmp / "stubs.c").write_text(SEDSNET_STUBS)
         (tmp / "board_crc.c").write_text(BOARD_CRC)
         (tmp / "board_crc32_inline.h").write_text(BOARD_CRC_HEADER)
+        (tmp / "board_port.h").write_text(BOARD_PORT_H)
+        (tmp / "board_port.c").write_text(BOARD_PORT_C)
 
         def build(name: str, row_flags: list[str], srcs: dict[str, Path], use_c: str) -> dict[str, list[int]]:
             d = tmp / name
@@ -279,6 +313,7 @@ def main(argv: list[str] | None = None) -> int:
             row_flags += [f"-I{tmp}", *[f"-D{x}" for x in defs]]
             srcs = {Path(s).with_suffix(".o").name: ROOT / "src" / s for s in SOURCES}
             srcs["board_crc.o"] = tmp / "board_crc.c"
+            srcs["board_port.o"] = tmp / "board_port.c"
             sizes = build(name, row_flags, srcs, MAIN % "".join("{" + USE[u] + "}" for u in uses))
             lib = [sum(v[i] for k, v in sizes.items() if k in lib_objs) for i in range(3)]
             board = sizes.get("board_crc.o")
