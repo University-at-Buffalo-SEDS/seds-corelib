@@ -15,7 +15,7 @@ if(POLICY CMP0169)
     cmake_policy(SET CMP0169 OLD)
 endif()
 
-set(SEDS_CORELIB_GIT_COMMIT "<40-character commit of the release>")  # v0.1.0
+set(SEDS_CORELIB_GIT_COMMIT "<40-character commit of the release>")  # v0.1.1
 set(_seds_corelib_dir "${CMAKE_SOURCE_DIR}/.deps/seds-corelib-${SEDS_CORELIB_GIT_COMMIT}")
 
 if(EXISTS "${_seds_corelib_dir}/.git" AND NOT FETCHCONTENT_SOURCE_DIR_SEDS_CORELIB)

@@ -1,6 +1,6 @@
 # Moving a board to CoreLib
 
-How each board takes CoreLib v0.1.0 without changing what it does, how its
+How each board takes CoreLib v0.1.1 without changing what it does, how its
 tests keep passing, and the drift between boards to settle on the way. Board
 facts are from the 2026-12-29 survey of every board's `origin/dev`.
 
@@ -30,7 +30,7 @@ Common to all seven (AB, DAQ, FC, GW, PB, RF, VB):
 | `network_stamp.h` / `board_stamp.h` | STAMP: `seds_core_stamp_key()`, `SEDS_CORE_STAMP_OF()` | 48-bit layout, invalid = 0. Identical for FC/PB/RF; see the drift list for AB/DAQ/GW/VB |
 | `board_temperature_math.h` | HEALTH: `seds_core_temperature_convert()`, `seds_core_temperature_pack()` | identical on all seven |
 | the first five words of `board_health_poll()`, the TLSF words | HEALTH: `seds_core_health_begin()`, `seds_core_health_put_tlsf()` | word 6, the board flags and words 13..22 stay in the board |
-| `log_error_impl_locked()`, `log_error_{a,}synchronous()` (+ the misspelled aliases), `print_telemetry_error()` | LOG: `seds_core_log_error[_v]()`, `seds_core_print_error()`, built with `SEDS_CORE_PORT_HEADER` (a board header binding its router getter, `telemetry_router_enter/leave`, its UART write and `SEDS_DT_TELEMETRY_ERROR`) | fixes the over-read on six boards (drift 2); no `seds_core_init()` needed |
+| `log_error_impl_locked()`, `log_error_{a,}synchronous()` (+ the misspelled aliases), `print_telemetry_error()` | LOG: `seds_core_log_error[_v]()`, `seds_core_print_error()`, built with `SEDS_CORE_PORT_HEADER` (a board header binding its router getter, `telemetry_router_enter/leave`, its UART write and `SEDS_DT_TELEMETRY_ERROR`) | fixes the over-read on six boards (drift 2); no `seds_core_init()` needed. Needs v0.1.1: 0.1.0 refused type 0, which is `SEDS_DT_TELEMETRY_ERROR`, and sent nothing |
 | `log_telemetry_{a,}synchronous()`, `log_telemetry_string_asynchronous()`, `dispatch_tx_queue[_timeout]()`, `process_rx_queue[_timeout]()` | ROUTER: `seds_core_log_typed()`, `seds_core_log_string()`, `seds_core_dispatch_tx[_timeout]()`, `seds_core_process_rx[_timeout]()` | the board's `init_telemetry_router()` becomes `cfg.router_init` (it calls `seds_core_set_router()`) |
 | `telemetry_unix_ms()`, `telemetry_set_unix_time_ms()`, `telemetry_unix_ms_to_utc()`, `telemetry_apply_local_unix_time_locked()`, the `seds_router_configure_timesync()` call | ROUTER: `seds_core_unix_ms()`, `seds_core_set_unix_time_ms()`, `seds_core_configure_timesync_locked()` | constants -1 / 100 / 5000 / 2000 / 2000 are `SEDS_CORE_TIMESYNC_DEFAULT`; a consumer builds with `SEDS_CORE_TIMESYNC_ROLE=consumer` (as its compile-time `TELEMETRY_TIMESYNC_MASTER_PRIO`), a source with `source`; fixes 29 February (below) |
 | `telemetry_router_enter()` / `leave()` | the port's `router_lock` / `router_unlock` | the board keeps its ThreadX mutex and its owner tracking (GW/RF) behind the port |

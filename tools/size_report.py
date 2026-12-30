@@ -162,7 +162,7 @@ void board_uart_write(const char *text, size_t len);
 #define SEDS_CORE_PORT_LOCK() board_router_lock()
 #define SEDS_CORE_PORT_UNLOCK() board_router_unlock()
 #define SEDS_CORE_PORT_SINK(text_, len_) board_uart_write((text_), (len_))
-#define SEDS_CORE_LOG_ERROR_TYPE 7U
+#define SEDS_CORE_LOG_ERROR_TYPE SEDS_DT_TELEMETRY_ERROR
 """
 BOARD_PORT_C = """
 #include "board_port.h"

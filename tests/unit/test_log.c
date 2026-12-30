@@ -2,7 +2,8 @@
  * SPDX-License-Identifier: GPL-2.0-only (see LICENSE) */
 #include "check.h"
 
-enum { T_ABORT = 0x1001, T_LOG = 0x1005 };
+/* The real error string type: SEDSnet's built-in TELEMETRY_ERROR is type 0. */
+enum { T_ABORT = 0x1001, T_LOG = SEDS_DT_TELEMETRY_ERROR, T_OTHER = 0x1005 };
 static SedsRouter *const k_router = (SedsRouter *)(uintptr_t)0x1000;
 
 static void setup(bool with_router)
@@ -14,7 +15,6 @@ static void setup(bool with_router)
     seds_core_config_t cfg = SEDS_CORE_CONFIG_DEFAULT;
     static const uint32_t ids[] = {T_ABORT};
     cfg.safety = (seds_core_safety_types_t){ids, 1};
-    cfg.log_error_type = T_LOG;
     cfg.router_init = fake_router_init;
     CHECK_EQ(seds_core_init(&port, &cfg), SEDS_CORE_OK);
     seds_core_set_router(with_router ? k_router : NULL);
@@ -34,6 +34,32 @@ static void test_short_message(void)
     CHECK_EQ(g_port_state.lock_calls, 1);
     CHECK_EQ(seds_core_log_error(false, "x"), SEDS_OK);
     CHECK_EQ(g_fake.log_queue, 0);
+}
+
+/* 0.1.0 refused type 0 as "not configured" and dropped every error string:
+ * SEDS_DT_TELEMETRY_ERROR is 0. The defaults (and FROM_SCHEMA) use it. */
+static void test_type_zero_sends(void)
+{
+    setup(true);
+    CHECK_EQ(seds_core_config()->log_error_type, 0U);
+    CHECK_EQ(seds_core_log_error(false, "e%d", 0), SEDS_OK);
+    CHECK_EQ(g_fake.log_calls, 1);
+    CHECK_EQ(g_fake.log_type, 0U);
+    CHECK_EQ(g_fake.log_len, 2U);
+    CHECK(memcmp(g_fake.log_bytes, "e0", 2U) == 0);
+
+    /* another type is sent as given */
+    fake_reset();
+    fake_add_type(T_ABORT);
+    const seds_core_port_t port = fake_port();
+    seds_core_config_t cfg = SEDS_CORE_CONFIG_DEFAULT;
+    static const uint32_t ids[] = {T_ABORT};
+    cfg.safety = (seds_core_safety_types_t){ids, 1};
+    cfg.log_error_type = T_OTHER;
+    CHECK_EQ(seds_core_init(&port, &cfg), SEDS_CORE_OK);
+    seds_core_set_router(k_router);
+    CHECK_EQ(seds_core_log_error(false, "x"), SEDS_OK);
+    CHECK_EQ(g_fake.log_type, T_OTHER);
 }
 
 static void test_long_message_is_cut_and_length_clamped(void)
@@ -82,15 +108,32 @@ static void test_errors(void)
     CHECK(seds_core_router() == k_router);
     CHECK_EQ(g_fake.log_calls, 1);
 
-    /* no log type configured */
+#ifndef SEDS_CORE_PORT_HEADER
+    /* LOG switched off (the bound build has no switch: the board's header
+     * names the type) */
     fake_reset();
     fake_add_type(T_ABORT);
     seds_core_config_t cfg = SEDS_CORE_CONFIG_DEFAULT;
     static const uint32_t ids[] = {T_ABORT};
     cfg.safety = (seds_core_safety_types_t){ids, 1};
+    cfg.log_enabled = false;
     const seds_core_port_t port = fake_port();
     CHECK_EQ(seds_core_init(&port, &cfg), SEDS_CORE_OK);
+    seds_core_set_router(k_router);
     CHECK_EQ(seds_core_log_error(true, "x"), SEDS_BAD_ARG);
+    CHECK_EQ(g_fake.log_calls, 0);
+
+    /* an all-zero configuration (as before seds_core_init()) sends nothing,
+     * though its log_error_type 0 is a valid type */
+    const seds_core_config_t zero = {0};
+    CHECK_EQ(zero.log_enabled, false);
+    cfg = zero;
+    cfg.safety = (seds_core_safety_types_t){ids, 1};
+    CHECK_EQ(seds_core_init(&port, &cfg), SEDS_CORE_OK);
+    seds_core_set_router(k_router);
+    CHECK_EQ(seds_core_log_error(true, "x"), SEDS_BAD_ARG);
+    CHECK_EQ(g_fake.log_calls, 0);
+#endif
 }
 
 static void test_print_error(void)
@@ -103,6 +146,7 @@ static void test_print_error(void)
 int main(void)
 {
     test_short_message();
+    test_type_zero_sends();
     test_long_message_is_cut_and_length_clamped();
     test_errors();
     test_print_error();

@@ -148,6 +148,44 @@ static void add_endpoint(void)
     REQUIRE(seds_endpoint_register_ex(g_ep, name, sizeof name - 1, "corelib test", 12, false) == SEDS_OK);
 }
 
+#ifdef SEDS_CORE_LOG_H
+/* ---- LOG: SEDSnet's built-in TELEMETRY_ERROR is type 0 ---- */
+static int g_err_received;
+static uint32_t g_err_type;
+static char g_err_text[64];
+static SedsResult err_handler(const SedsPacketView *pkt, void *user)
+{
+    (void)user;
+    ++g_err_received;
+    g_err_type = pkt->ty;
+    const size_t n = pkt->payload_len < sizeof g_err_text - 1U ? pkt->payload_len : sizeof g_err_text - 1U;
+    memcpy(g_err_text, pkt->payload, n);
+    g_err_text[n] = '\0';
+    return SEDS_OK;
+}
+
+/* LOG with the defaults reaches a local TELEMETRY_ERROR handler (0.1.0
+ * refused type 0 and dropped every error string). */
+static void check_log_type_zero(void)
+{
+    printf("LOG:\n");
+    CHECK((uint32_t)SEDS_DT_TELEMETRY_ERROR == 0U);
+    CHECK(seds_core_config()->log_error_type == (uint32_t)SEDS_DT_TELEMETRY_ERROR);
+    const SedsLocalEndpointDesc eps[] = {{SEDS_EP_TELEMETRY_ERROR, err_handler, NULL, NULL}};
+    SedsRouter *r = seds_router_new(clock_ms, NULL, eps, 1);
+    REQUIRE(r != NULL);
+    seds_core_set_router(r);
+    CHECK(seds_core_log_error(false, "corelib %d", 11) == SEDS_OK);
+    (void)seds_router_process_all_queues_with_timeout(r, 0);
+    CHECK(g_err_received == 1);
+    CHECK(g_err_type == 0U);
+    CHECK(strcmp(g_err_text, "corelib 11") == 0);
+    seds_core_set_router(NULL);
+    seds_router_free(r);
+    printf("  an error string of type 0 reaches the TELEMETRY_ERROR handler\n");
+}
+#endif
+
 /* ---- the owed list ---- */
 static bool pending_row(uint32_t type, SedsReliablePendingRow *out)
 {
@@ -294,6 +332,10 @@ static int run_neutral_names(void)
     CHECK(g_a_to_b.sent_total > before2);
     CHECK(seds_router_side_batch_pending(g_a, (uint32_t)g_side_a) <= 0);
     printf("  after seds_core_tuning_no_batch(): the control is sent at once\n");
+
+#ifdef SEDS_CORE_LOG_H
+    check_log_type_zero();
+#endif
 
     /* After the batching part: forget_peer() below drops what A learned
      * about B (its link capabilities among it). */

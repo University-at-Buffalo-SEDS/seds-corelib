@@ -31,6 +31,10 @@ typedef enum SedsResult {
 } SedsResult;
 
 typedef uint32_t SedsDataType;
+enum {
+  /* Built-in TelemetryError (as in SEDSnet: type 0) */
+  SEDS_DT_TELEMETRY_ERROR = 0,
+};
 typedef struct SedsRouter SedsRouter;
 
 typedef enum SedsElemKind { SEDS_EK_UNSIGNED = 0, SEDS_EK_SIGNED = 1, SEDS_EK_FLOAT = 2 } SedsElemKind;

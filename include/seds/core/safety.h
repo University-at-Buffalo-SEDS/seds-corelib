@@ -35,7 +35,8 @@ seds_core_status_t seds_core_declare_safety_types(const seds_core_safety_types_t
 
 /* true after seds_core_declare_safety_types() succeeded. */
 bool seds_core_safety_declared(void);
-/* The type the last failed declaration stopped at (0 = none named). */
+/* The type the last failed declaration stopped at (0 = none named; a 0
+ * entry, SEDS_CORE_SAFETY_NONE, is skipped and never fails). */
 uint32_t seds_core_safety_failed_type(void);
 
 /* Read-modify-write of SEDSnet's runtime tuning: batch_max_delay_ms = 0 (no

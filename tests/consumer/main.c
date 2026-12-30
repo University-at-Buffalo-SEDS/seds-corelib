@@ -35,7 +35,7 @@ int main(void)
     if (seds_core_log_error(false, "x %d", 1) != SEDS_ERR) return 8; /* no router yet */
     g_board_router = (SedsRouter *)(uintptr_t)0x10;
     if (seds_core_log_error(false, "x %d", 12) != SEDS_OK) return 9;
-    if (g_fake.log_type != 9U || g_fake.log_len != 4U || g_fake.log_router != g_board_router) return 10;
+    if (g_fake.log_type != 0U || g_fake.log_len != 4U || g_fake.log_router != g_board_router) return 10;
     if (g_board_locks != 0) return 11;
     (void)seds_core_print_error(SEDS_ERR);
     if (s_uart_bytes == 0) return 12;

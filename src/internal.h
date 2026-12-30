@@ -71,7 +71,8 @@ SedsRouter *seds_core__ensure_router(void);
  *   SEDS_CORE_PORT_SINK(text, len)   text out, for seds_core_print_error()
  *                                    (default: dropped)
  *   SEDS_CORE_LOG_ERROR_TYPE         LOG: the error string type
- *                                    (SEDS_DT_TELEMETRY_ERROR)
+ *                                    (SEDS_DT_TELEMETRY_ERROR, 0; any
+ *                                    ID is valid)
  *   SEDS_CORE_PORT_TIMESYNC          ROUTER: a seds_core_timesync_cfg_t
  *                                    initializer (default
  *                                    SEDS_CORE_TIMESYNC_DEFAULT) */

@@ -22,14 +22,19 @@
 #error "LOG with SEDS_CORE_PORT_HEADER: the header must define SEDS_CORE_LOG_ERROR_TYPE"
 #endif
 #define LOG_TYPE() ((uint32_t)(SEDS_CORE_LOG_ERROR_TYPE))
+#define LOG_ENABLED() true
 #else
 #define LOG_TYPE() (seds_core__cfg.log_error_type)
+#define LOG_ENABLED() (seds_core__cfg.log_enabled)
 #endif
+/* Any type ID is valid, 0 included: SEDSnet's built-in
+ * SEDS_DT_TELEMETRY_ERROR is 0 (0.1.0 refused it and dropped every error
+ * string). */
 
 SedsResult seds_core_log_error_locked_v(bool queue, const char *fmt, va_list args)
 {
     char buf[SEDS_CORE_LOG_MAX + 1];
-    if (fmt == NULL || LOG_TYPE() == 0U) return SEDS_BAD_ARG;
+    if (fmt == NULL || !LOG_ENABLED()) return SEDS_BAD_ARG;
     SedsRouter *router = SEDS_CORE__ROUTER();
     if (router == NULL) return SEDS_ERR;
 

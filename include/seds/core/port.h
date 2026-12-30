@@ -76,9 +76,18 @@ typedef struct {
 /* ---- the safety types (see safety.h) ----
  * A constant table of type IDs from the board's schema (sedsnet_config.h).
  * ids[0] is ABORT and is required; the others are the board's urgent
- * commands (flight, valve, actuator, a board-only command...). A 0 entry is
- * skipped, so one table can name a type only some builds have. At most 8
- * entries (SEDSnet's urgent table). */
+ * commands (flight, valve, actuator, a board-only command...). At most 8
+ * entries (SEDSnet's urgent table).
+ *
+ * An entry of SEDS_CORE_SAFETY_NONE (0) is skipped, so one table can name a
+ * type only some builds have; ids[0] == SEDS_CORE_SAFETY_NONE means no ABORT
+ * (an error). 0 is SEDSnet's built-in SEDS_DT_TELEMETRY_ERROR, the error
+ * string type, which is never a safety type: it must not be urgent, so the
+ * skip value can never hide a real safety type. This is the only place
+ * corelib gives a type ID of 0 a meaning; LOG and ROUTER send type 0 like
+ * any other type. */
+#define SEDS_CORE_SAFETY_NONE 0U
+
 typedef struct {
     const uint32_t *ids;
     uint8_t count;
@@ -117,8 +126,11 @@ typedef struct {
     bool no_batch;
     bool no_compress;
 
-    /* LOG module: the board's error string type (SEDS_DT_TELEMETRY_ERROR).
-     * 0 = log calls return SEDS_BAD_ARG. */
+    /* LOG module: log_enabled false = log calls return SEDS_BAD_ARG (also
+     * before seds_core_init()). log_error_type: the error string type, any
+     * ID including 0 (SEDSnet's built-in SEDS_DT_TELEMETRY_ERROR, which the
+     * defaults use). */
+    bool log_enabled;
     uint32_t log_error_type;
 
     /* Called (router lock held) when a call needs the router and none is set:
@@ -130,15 +142,16 @@ typedef struct {
     seds_core_timesync_cfg_t timesync;
 } seds_core_config_t;
 
-/* Defaults: declare the safety types, no batching, no compression, the
- * standard time sync. The board still fills .safety and .log_error_type:
+/* Defaults: declare the safety types, no batching, no compression, LOG on
+ * with SEDSnet's built-in SEDS_DT_TELEMETRY_ERROR (type 0), the standard
+ * time sync. The board still fills .safety:
  *   SEDS_CORE_SAFETY_TABLE(k_safety, SEDS_DT_ABORT, ...);
  *   seds_core_config_t cfg = SEDS_CORE_CONFIG_DEFAULT;
  *   cfg.safety = k_safety; */
-#define SEDS_CORE_CONFIG_DEFAULT                                     \
-    {                                                                \
-        { NULL, 0U }, true, true, true, 0U, NULL,                    \
-        SEDS_CORE_TIMESYNC_DEFAULT                                   \
+#define SEDS_CORE_CONFIG_DEFAULT                                                       \
+    {                                                                                  \
+        { NULL, 0U }, true, true, true, true, (uint32_t)SEDS_DT_TELEMETRY_ERROR, NULL, \
+        SEDS_CORE_TIMESYNC_DEFAULT                                                     \
     }
 
 /* The usual board: the defaults with its safety table and the error string
@@ -150,7 +163,7 @@ typedef struct {
 #define SEDS_CORE_CONFIG_FROM_SCHEMA(safety_table_)                                    \
     {                                                                                  \
         { (safety_table_).ids, (safety_table_).count },                                \
-        true, true, true, (uint32_t)SEDS_DT_TELEMETRY_ERROR, NULL,                     \
+        true, true, true, true, (uint32_t)SEDS_DT_TELEMETRY_ERROR, NULL,               \
         SEDS_CORE_TIMESYNC_DEFAULT                                                     \
     }
 
@@ -173,7 +186,9 @@ const seds_core_port_t *seds_core_port(void);
 const seds_core_config_t *seds_core_config(void);
 
 /* The most recent failure, for a health report. status SEDS_CORE_OK = none.
- * type: the type ID involved (0 = none); sedsnet: the SEDSnet result (0 = none).
+ * type: the type ID involved (0 = none: no failure names
+ * SEDS_DT_TELEMETRY_ERROR, as SAFETY skips 0 and LOG reports no types);
+ * sedsnet: the SEDSnet result (0 = none).
  * Only with SEDS_CORE_FAIL_REPORT (CMake sets the definition for users of
  * seds::corelib). */
 typedef struct {

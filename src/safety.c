@@ -9,6 +9,11 @@
 
 #include "internal.h"
 
+/* The skip value is SEDSnet's error string type, never a safety type (see
+ * port.h). */
+_Static_assert(SEDS_CORE_SAFETY_NONE == (uint32_t)SEDS_DT_TELEMETRY_ERROR,
+               "SEDS_CORE_SAFETY_NONE must be SEDSnet's TELEMETRY_ERROR type");
+
 /* SEDSnet's urgent table holds 8 types. */
 #define SEDS_CORE_URGENT_SLOTS 8U
 
@@ -22,20 +27,20 @@ seds_core_status_t seds_core_declare_safety_types(const seds_core_safety_types_t
 {
     s_declared = false;
     s_failed_type = 0U;
-    if (t == NULL || t->ids == NULL || t->count == 0U || t->count > SEDS_CORE_URGENT_SLOTS || t->ids[0] == 0U) {
+    if (t == NULL || t->ids == NULL || t->count == 0U || t->count > SEDS_CORE_URGENT_SLOTS || t->ids[0] == SEDS_CORE_SAFETY_NONE) {
         return SEDS_CORE_FAIL(SEDS_CORE_ERR_ARG, "safety: no ABORT type or bad table", 0U, 0);
     }
     /* Check every type before declaring any. */
     for (uint8_t i = 0U; i < t->count; ++i) {
         const uint32_t ty = t->ids[i];
-        if (ty != 0U && !seds_dtype_exists(ty)) {
+        if (ty != SEDS_CORE_SAFETY_NONE && !seds_dtype_exists(ty)) {
             s_failed_type = ty;
             return SEDS_CORE_FAIL(SEDS_CORE_ERR_UNKNOWN_TYPE, "safety: type not in the schema", ty, 0);
         }
     }
     for (uint8_t i = 0U; i < t->count; ++i) {
         const uint32_t ty = t->ids[i];
-        if (ty != 0U && !seds_dtype_set_scheduling_class(ty, -1)) {
+        if (ty != SEDS_CORE_SAFETY_NONE && !seds_dtype_set_scheduling_class(ty, -1)) {
             s_failed_type = ty;
             return SEDS_CORE_FAIL(SEDS_CORE_ERR_URGENT_FULL, "safety: urgent table full", ty, 0);
         }

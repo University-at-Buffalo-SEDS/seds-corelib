@@ -17,7 +17,7 @@ the tests), in one place, on top of SEDSnet.
 
 License: GPLv2 (as SEDSnet, SEDS LaunchCore and SEDS SparkCore).
 
-## Modules (v0.1.0)
+## Modules (v0.1.1)
 
 | module | option | what | replaces on the boards |
 |---|---|---|---|
@@ -60,7 +60,7 @@ After SEDSnet is fetched (the board's `cmake/sedsnet_fetch.cmake`, which makes
 ```cmake
 include(FetchContent)
 FetchContent_Declare(seds_corelib GIT_REPOSITORY https://github.com/University-at-Buffalo-SEDS/seds-corelib.git
-                     GIT_TAG <commit>  # v0.1.0
+                     GIT_TAG <commit>  # v0.1.1
                      SOURCE_DIR ${CMAKE_SOURCE_DIR}/.deps/seds-corelib-<commit>)
 set(SEDS_CORE_WITH_PERSIST OFF)    # module options as needed
 FetchContent_MakeAvailable(seds_corelib)
@@ -89,6 +89,13 @@ if (seds_core_init(&port, &cfg) != SEDS_CORE_OK) { /* fail loudly: ABORT is not 
 seds_core_set_router(router);
 ```
 
+LOG sends the configured error string type, any ID including 0: the
+defaults (`SEDS_CORE_CONFIG_DEFAULT`, `SEDS_CORE_CONFIG_FROM_SCHEMA`) use
+SEDSnet's built-in `SEDS_DT_TELEMETRY_ERROR`, which is type 0 and which boards
+do not redefine. `cfg.log_enabled = false` switches LOG off (calls return
+`SEDS_BAD_ARG`). With `SEDS_CORE_PORT_HEADER` the board's header names the
+type (`#define SEDS_CORE_LOG_ERROR_TYPE SEDS_DT_TELEMETRY_ERROR`).
+
 A board that binds LOG at build time (`SEDS_CORE_PORT_HEADER`, the pilot
 set SAFETY + LOG + STAMP + HEALTH) or takes only SAFETY needs no port and no
 init:
@@ -99,7 +106,9 @@ if (seds_core_declare_safety_types(&k_safety) != SEDS_CORE_OK) { /* stop; seds_c
 ```
 
 `seds_core_init()` declares the table's types urgent (ABORT first, at most 8;
-a 0 entry is skipped) and switches delta batching off. It checks every type
+a `SEDS_CORE_SAFETY_NONE` (0) entry is skipped: 0 is SEDSnet's built-in
+`SEDS_DT_TELEMETRY_ERROR`, which is never a safety type, so the skip can never
+hide one; a type ID of 0 means nothing special anywhere else in corelib) and switches delta batching off. It checks every type
 before declaring any and checks every SEDSnet result: an unknown type or a
 full urgent table is an error. With `SEDS_CORE_FAIL_REPORT` it is also written
 to the port's `log_sink` and kept in `seds_core_last_failure()` for the health

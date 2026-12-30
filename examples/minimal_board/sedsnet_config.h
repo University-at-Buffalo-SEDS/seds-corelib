@@ -7,5 +7,6 @@
 #define SEDS_DT_FLIGHT_COMMAND ((uint32_t)0x0A000002U)
 #define SEDS_DT_VALVE_COMMAND ((uint32_t)0x0A000003U)
 #define SEDS_DT_ACTUATOR_COMMAND ((uint32_t)0x0A000004U)
-#define SEDS_DT_TELEMETRY_ERROR ((uint32_t)0x0A000005U)
+/* SEDS_DT_TELEMETRY_ERROR is SEDSnet's built-in type 0 (sedsnet.h); boards
+ * do not redefine it. */
 #endif

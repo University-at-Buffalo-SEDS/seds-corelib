@@ -29,8 +29,9 @@ extern "C" {
  * taken through the port; the board's router_init runs when no router is set
  * yet). With SEDS_CORE_PORT_HEADER the type, lock and router are the board's,
  * bound at build time, and seds_core_init() is not needed. queue false: send now; true: queue. A format error sends an empty
- * string. Returns the SEDSnet result; SEDS_BAD_ARG for a NULL fmt, no
- * log_error_type or a refused lock, SEDS_ERR when no router can be made or
+ * string. Any type ID is sent, 0 (SEDS_DT_TELEMETRY_ERROR) included.
+ * Returns the SEDSnet result; SEDS_BAD_ARG for a NULL fmt, log_enabled
+ * false (or no seds_core_init() yet) or a refused lock, SEDS_ERR when no router can be made or
  * the lock is not released. Replaces log_error_{a,}synchronous. */
 SedsResult seds_core_log_error(bool queue, const char *fmt, ...) SEDS_CORE_PRINTF(2, 3);
 SedsResult seds_core_log_error_v(bool queue, const char *fmt, va_list args);

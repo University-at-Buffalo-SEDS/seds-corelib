@@ -103,15 +103,19 @@ static void test_board_without_some_types_and_extra(void)
 {
     setup();
     fake_add_type(0x4444);
+    fake_add_type(SEDS_DT_TELEMETRY_ERROR); /* every schema has the built-in type 0 */
     const seds_core_port_t port = fake_port();
     seds_core_config_t cfg = board_cfg();
-    /* 0 = a type this build does not have; a duplicate is declared twice (harmless) */
-    static const uint32_t ids[] = {T_ABORT, 0, 0, T_ACT, 0x4444, T_ABORT};
+    /* SEDS_CORE_SAFETY_NONE (0) = a type this build does not have; a duplicate is declared twice (harmless) */
+    static const uint32_t ids[] = {T_ABORT, SEDS_CORE_SAFETY_NONE, 0, T_ACT, 0x4444, T_ABORT};
     cfg.safety = (seds_core_safety_types_t){ids, 6};
     CHECK_EQ(seds_core_init(&port, &cfg), SEDS_CORE_OK);
     CHECK_EQ(fake_urgent_count(), 3);
     CHECK(fake_is_urgent(0x4444));
     CHECK(!fake_is_urgent(T_FLIGHT));
+    /* the skip value is the error string type, which never becomes urgent */
+    CHECK_EQ(SEDS_CORE_SAFETY_NONE, (uint32_t)SEDS_DT_TELEMETRY_ERROR);
+    CHECK(!fake_is_urgent(SEDS_DT_TELEMETRY_ERROR));
     /* twice is harmless */
     CHECK_EQ(seds_core_declare_safety_types(&cfg.safety), SEDS_CORE_OK);
     CHECK_EQ(fake_urgent_count(), 3);

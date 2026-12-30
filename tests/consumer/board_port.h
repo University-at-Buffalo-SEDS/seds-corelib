@@ -19,6 +19,6 @@ void board_uart(const char *text, size_t len);
 #define SEDS_CORE_PORT_LOCK() board_lock()
 #define SEDS_CORE_PORT_UNLOCK() board_unlock()
 #define SEDS_CORE_PORT_SINK(text_, len_) board_uart((text_), (len_))
-#define SEDS_CORE_LOG_ERROR_TYPE 9U
+#define SEDS_CORE_LOG_ERROR_TYPE SEDS_DT_TELEMETRY_ERROR /* SEDSnet's built-in type 0 */
 
 #endif

@@ -25,6 +25,8 @@ int main(void)
 
     board_router_created((SedsRouter *)(uintptr_t)0x10);
     if (log_error_asynchronous("hello %d", 1) != SEDS_OK) return 5;
-    if (g_fake.log_type != SEDS_DT_TELEMETRY_ERROR || g_fake.log_len != 7U) return 6;
+    if (g_fake.log_calls != 1 || g_fake.log_type != SEDS_DT_TELEMETRY_ERROR || g_fake.log_type != 0U ||
+        g_fake.log_len != 7U)
+        return 6;
     return 0;
 }

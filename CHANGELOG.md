@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.1.1
+
+Fix: LOG dropped every error string on every board. 0.1.0 treated a log
+type of 0 as "not configured" and returned `SEDS_BAD_ARG`, but SEDSnet's
+built-in `SEDS_DT_TELEMETRY_ERROR` is type 0 (no board redefines it), so
+`SEDS_CORE_CONFIG_FROM_SCHEMA` and a `SEDS_CORE_PORT_HEADER` binding to
+`SEDS_DT_TELEMETRY_ERROR` both sent nothing. The example and tests hid it
+with a made-up non-zero error type.
+
+- LOG: any type ID is sent, 0 included. Whether LOG is on is now an explicit
+  `bool log_enabled` in `seds_core_config_t` (in the padding before
+  `log_error_type`: same size). `SEDS_CORE_CONFIG_DEFAULT` and
+  `SEDS_CORE_CONFIG_FROM_SCHEMA` turn it on with `SEDS_DT_TELEMETRY_ERROR`;
+  an all-zero configuration (and the state before `seds_core_init()`) keeps
+  it off. With `SEDS_CORE_PORT_HEADER` LOG has no switch: the header's
+  `SEDS_CORE_LOG_ERROR_TYPE` is sent as given. A board that fills
+  `seds_core_config_t` positionally by hand (not through the macros) must
+  add the new field.
+- SAFETY: the "0 entry is skipped" rule is now explicit: `SEDS_CORE_SAFETY_NONE`
+  (0) is skipped and `ids[0] == SEDS_CORE_SAFETY_NONE` means no ABORT. A
+  static assertion ties it to `SEDS_DT_TELEMETRY_ERROR`, the error string
+  type, which is never a safety type, so the skip cannot hide one. It is the
+  only place corelib gives type 0 a meaning; the failure record's
+  `type == 0` ("none") can never stand for a real type for the same reason.
+- Tests and example use SEDSnet's real type 0 (the test stub now declares
+  `SEDS_DT_TELEMETRY_ERROR = 0` as `sedsnet.h` does; the example's
+  `sedsnet_config.h` no longer defines it; the consumer test and the size
+  report bind `SEDS_CORE_LOG_ERROR_TYPE` to it). New: unit test that type 0
+  sends (and another type is sent as given), with every build of the unit
+  library including the build-time bound one; `log_enabled` false and an
+  all-zero configuration send nothing; the integration test logs through a
+  real SEDSnet router and checks the string reaches a local
+  `SEDS_EP_TELEMETRY_ERROR` handler with type 0; SAFETY checks type 0 never
+  becomes urgent.
+- Sizes unchanged (every `./build.py size` row identical to 0.1.0).
+
 ## 0.1.0
 
 First version: the plumbing that is identical (or nearly) on every SEDS
