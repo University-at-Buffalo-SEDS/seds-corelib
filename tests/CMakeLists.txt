@@ -144,3 +144,10 @@ if(SEDS_CORELIB_TEST_SEDSNET)
     set_tests_properties(integration_sedsnet_safety integration_sedsnet_abort_name PROPERTIES TIMEOUT 300)
     set_tests_properties(integration_sedsnet_abort_name PROPERTIES SKIP_RETURN_CODE 77)
 endif()
+
+# build.py's sanitizer environment (Linux and macOS, simulated).
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME build_py_sanitizer_env
+             COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/test_build_env.py")
+endif()

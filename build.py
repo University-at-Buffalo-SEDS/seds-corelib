@@ -77,14 +77,23 @@ def build(build_dir: Path, args: argparse.Namespace) -> None:
     run(cmd, args.dry_run)
 
 
+def sanitizer_env(base: dict, platform: str) -> dict:
+    """The test environment: base plus default sanitizer options, never
+    overriding options the user set. LeakSanitizer only where it exists:
+    Apple clang's ASan stops every test with "detect_leaks is not supported
+    on this platform" when it is asked for."""
+    env = dict(base)
+    leaks = "0" if platform == "darwin" else "1"
+    env.setdefault("ASAN_OPTIONS", f"detect_leaks={leaks}:abort_on_error=0")
+    env.setdefault("UBSAN_OPTIONS", "print_stacktrace=1:halt_on_error=1")
+    return env
+
+
 def ctest(build_dir: Path, args: argparse.Namespace) -> None:
     cmd = ["ctest", "--test-dir", str(build_dir), "--output-on-failure"]
     if args.regex:
         cmd += ["-R", args.regex]
-    env = dict(os.environ)
-    env.setdefault("ASAN_OPTIONS", "detect_leaks=1:abort_on_error=0")
-    env.setdefault("UBSAN_OPTIONS", "print_stacktrace=1:halt_on_error=1")
-    run(cmd, args.dry_run, env=env)
+    run(cmd, args.dry_run, env=sanitizer_env(dict(os.environ), sys.platform))
 
 
 def command_test(args: argparse.Namespace) -> None:

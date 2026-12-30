@@ -48,6 +48,7 @@ board, from the 2026-12-29 survey. No ABORT decision logic.
   the peer and never batched; undeclared types of the same shape are); a
   FetchContent consumer test with a board's size options; the size-option
   builds are tested too; `./build.py test` and `./build.py size` (linked
-  sizes per module and combination, read from the linker map).
+  sizes per module and combination, read from the linker map). On macOS the
+  tests run without LeakSanitizer, which Apple clang lacks.
 - docs/migration.md: what each board replaces, the board-test helper, the
   drift to settle, per-module sizes.

@@ -159,6 +159,11 @@ undeclared type of the same shape is. Its second part uses the real `ABORT`
 name and is reported as skipped while SEDSnet still protects that name itself
 (before 11.1).
 
+`./build.py test` sets `ASAN_OPTIONS=detect_leaks=1:abort_on_error=0` on Linux
+and `detect_leaks=0` on macOS (Apple clang's ASan has no leak checker and
+stops every test when asked for one); `ASAN_OPTIONS` / `UBSAN_OPTIONS` already
+in the environment are kept.
+
 GitHub Actions are off in the University-at-Buffalo-SEDS organisation: the
 release gate is a local `./build.py test` on Linux and on macOS.
 
